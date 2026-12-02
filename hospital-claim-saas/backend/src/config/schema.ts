@@ -60,6 +60,13 @@ CREATE TABLE IF NOT EXISTS claim_cases (
 );
 CREATE INDEX IF NOT EXISTS claim_cases_tenant_idx ON claim_cases (hospital_id, updated_at DESC);
 
+CREATE TABLE IF NOT EXISTS claim_files (
+  document_id  text PRIMARY KEY,
+  claim_id     text NOT NULL REFERENCES claim_cases(id) ON DELETE CASCADE,
+  content      bytea NOT NULL,
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS chat_messages (
   id             text PRIMARY KEY,
   hospital_id    text NOT NULL REFERENCES hospitals(id),

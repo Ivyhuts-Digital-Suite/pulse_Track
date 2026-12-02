@@ -30,11 +30,11 @@ const actionTabs: Record<WorkflowStage, string> = {
 interface PendingOwnership {
   ownerRole: UserRole | null;
   task: string;
+  holdState?: "NOT_ELIGIBLE" | "DENIED" | "AWAITING_INSURER";
 }
 
 function isCompletedClaim(claim: JourneyClaimSource): boolean {
   return claim.isClosed === true ||
-    claim.stage === WorkflowStage.SETTLE_CLOSE ||
     (claim.stage as string) === "CLOSED";
 }
 
@@ -47,8 +47,13 @@ function resolvePendingOwnership(claim: JourneyClaimSource): PendingOwnership {
     case WorkflowStage.REGISTER:
       return { ownerRole: UserRole.TPA_DESK, task: "KYC & policy verification" };
     case WorkflowStage.ASSESS_VERIFY:
-      return { ownerRole: UserRole.TPA_DESK, task: "KYC & policy verification" };
+      return claim.stageData?.assessVerify?.eligibilityVerified === false
+        ? { ownerRole: UserRole.TPA_DESK, task: "On hold: resolve eligibility", holdState: "NOT_ELIGIBLE" }
+        : { ownerRole: UserRole.TPA_DESK, task: "KYC & policy verification" };
     case WorkflowStage.PRE_AUTHORIZE: {
+      const preAuthStatus = claim.stageData?.preAuthorize?.preAuthStatus;
+      if (preAuthStatus === "DENIED") return { ownerRole: UserRole.TPA_DESK, task: "On hold: pre-authorization denied", holdState: "DENIED" };
+      if (preAuthStatus === "PENDING") return { ownerRole: UserRole.TPA_DESK, task: "Awaiting insurer pre-authorization", holdState: "AWAITING_INSURER" };
       const assessment = claim.stageData?.assessVerify;
       const hasClinicalEstimate = Boolean(
         assessment?.diagnosis?.trim() &&
@@ -230,7 +235,7 @@ export async function getPatientClaimJourneys(
     const effectiveClaim = { ...claim, stage: effectiveStage };
     const currentIndex = WORKFLOW_STAGES.indexOf(effectiveStage);
     const isClosed = isCompletedClaim(claim);
-    const { ownerRole, task } = resolvePendingOwnership(effectiveClaim);
+    const { ownerRole, task, holdState } = resolvePendingOwnership(effectiveClaim);
     const isMyTurn = !isClosed && ownerRole !== null && user.role === ownerRole;
     const insurerTpa = [...new Map(
       [claim.policy.tpa, claim.policy.insurer]
@@ -263,6 +268,11 @@ export async function getPatientClaimJourneys(
           ? `Your Action Required — ${task}`
           : `${task} is pending at ${formatDepartment(ownerRole)}`,
       pendingDepartment: ownerRole,
+      holdState: holdState ?? null,
+      stepDocuments: (claim.documents ?? [])
+        .filter((document) => document.journeyStep)
+        .map(({ _id, originalName, journeyStep }) => ({ _id, originalName, journeyStep: journeyStep! })),
+      enhancementRequested: claim.stageData?.treatMonitor?.enhancementRequested ?? null,
       actionUrl: `/claims/${claim._id}?tab=${actionTabs[effectiveStage] ?? "overview"}`,
       steps: toJourneySteps({ ...effectiveClaim, isClosed }, currentIndex),
       claimedAmount: claim.stageData?.submitClaim?.claimedAmount ??

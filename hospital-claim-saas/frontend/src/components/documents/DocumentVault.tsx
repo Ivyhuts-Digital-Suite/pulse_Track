@@ -1,30 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { axiosClient } from "../../api/axiosClient";
 import { useAuth } from "../../context/AuthContext";
+import { allowedMimeTypes, documentTypeLabels, documentTypes, maximumFileSize } from "../../data/documents";
 import type { ClaimDocument, UserRole, WorkflowStage } from "../../types";
 import { workflowLabels, workflowStages } from "../../types";
-
-const maximumFileSize = 10 * 1024 * 1024;
-const allowedMimeTypes = ["application/pdf", "image/jpeg", "image/png", "image/gif", "image/webp"];
-const documentTypes: ClaimDocument["docType"][] = [
-  "ID_PROOF",
-  "POLICY_CARD",
-  "CLINICAL_REPORT",
-  "PRE_AUTH_LETTER",
-  "DISCHARGE_SUMMARY",
-  "FINAL_BILL",
-  "OTHER",
-];
-
-const documentTypeLabels: Record<ClaimDocument["docType"], string> = {
-  ID_PROOF: "ID Proof",
-  POLICY_CARD: "Policy Card",
-  CLINICAL_REPORT: "Clinical Report",
-  PRE_AUTH_LETTER: "Pre-authorization Letter",
-  DISCHARGE_SUMMARY: "Discharge Summary",
-  FINAL_BILL: "Final Bill",
-  OTHER: "Other",
-};
 
 const roleLabels: Record<UserRole, string> = {
   ADMIN: "Admin",
@@ -88,7 +67,7 @@ export function DocumentVault({
       return;
     }
     if (file.size > maximumFileSize) {
-      setError("Files must be 10 MB or smaller.");
+      setError("Files must be 4 MB or smaller.");
       return;
     }
     if (!allowedMimeTypes.includes(file.type)) {
@@ -166,7 +145,7 @@ export function DocumentVault({
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-5">
       <h2 className="font-semibold text-slate-900">Document vault</h2>
-      <p className="mt-1 text-sm text-slate-500">PDF and image files up to 10 MB, organized by workflow stage.</p>
+      <p className="mt-1 text-sm text-slate-500">PDF and image files up to 4 MB, organized by workflow stage.</p>
       {stage === "01_REGISTER" && (
         <div aria-label="Registration document checklist" className="mt-3 flex flex-wrap gap-2">
           {([

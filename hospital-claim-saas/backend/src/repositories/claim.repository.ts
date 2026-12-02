@@ -9,6 +9,7 @@ export interface ClaimDocumentRecord {
   mimeType: string;
   size: number;
   docType: string;
+  journeyStep?: string;
   stage: WorkflowStage;
   uploadedBy: string;
   uploadedAt: Date | string;
@@ -44,10 +45,10 @@ export interface ClaimRecord {
   stageHistory: Array<{ stage: WorkflowStage; completedAt: Date | string }>;
   stageData: {
     register?: Record<string, unknown>;
-    assessVerify?: { diagnosis?: string; treatmentPlan?: string };
+    assessVerify?: { diagnosis?: string; treatmentPlan?: string; eligibilityVerified?: boolean };
     preAuthorize?: { diagnosis?: string; preAuthStatus?: string; preAuthRefNumber?: string };
-    treatMonitor?: { diagnosis?: string; clinicalNotes?: string };
-    discharge?: { diagnosis?: string; dischargeSummary?: string; finalBillAmount?: number };
+    treatMonitor?: { diagnosis?: string; clinicalNotes?: string; enhancementRequested?: boolean };
+    discharge?: { diagnosis?: string; dischargeSummary?: string; finalBillAmount?: number; patientPayableShare?: number };
     submitClaim?: { claimedAmount?: number; claimSubmissionRef?: string; insurerQueryNote?: string };
     settleClose?: { settledAmount?: number; settlementRef?: string };
   };
@@ -65,7 +66,7 @@ const columns = `id AS "_id", hospital_id AS "hospitalId", created_by AS "create
   closed_at AS "closedAt", documents, status_note AS "statusNote",
   created_at AS "createdAt", updated_at AS "updatedAt"`;
 
-const completedCondition = "(is_closed OR stage IN ('07_SETTLE_CLOSE', 'CLOSED'))";
+const completedCondition = "(is_closed OR stage = 'CLOSED')";
 
 export async function listTenantClaims(hospitalId: string): Promise<ClaimRecord[]> {
   const rows = await query<ClaimRecord>(

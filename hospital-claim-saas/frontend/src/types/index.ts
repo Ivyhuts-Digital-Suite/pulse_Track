@@ -115,6 +115,7 @@ export interface ClaimDocument {
   mimeType: string;
   size: number;
   docType: "ID_PROOF" | "POLICY_CARD" | "CLINICAL_REPORT" | "PRE_AUTH_LETTER" | "DISCHARGE_SUMMARY" | "FINAL_BILL" | "OTHER";
+  journeyStep?: string;
   stage: WorkflowStage;
   uploadedBy: string | { _id: string; name: string; role: UserRole };
   uploadedAt: string;
@@ -136,11 +137,21 @@ export interface PatientJourneyStep {
   group: "SETTLEMENT" | null;
 }
 
+export interface StepDocument {
+  _id: string;
+  originalName: string;
+  journeyStep: string;
+}
+
 export interface PatientClaimJourney {
   claimId: string;
   claimNumber: string;
   stage: WorkflowStage;
   isAwaitingClaim?: boolean;
+  holdState?: "NOT_ELIGIBLE" | "DENIED" | "AWAITING_INSURER" | null;
+  enhancementRequested?: boolean | null;
+  stepDocuments?: StepDocument[];
+  patientShare?: number | null;
   actionLabel?: string;
   patientProfile?: {
     patientId: string;

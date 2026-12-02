@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, MessageCircle, RefreshCw } from "lucide-react";
+import { MessageCircle, RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
 import axios from "axios";
 import { axiosClient } from "../../api/axiosClient";
 import { useAuth } from "../../context/AuthContext";
 import type { PatientClaimJourney, UserRole } from "../../types";
+import { JourneyMap } from "./JourneyMap";
 
 const departmentLabels: Record<UserRole, string> = {
   ADMIN: "Admin",
@@ -15,49 +16,6 @@ const departmentLabels: Record<UserRole, string> = {
 
 
 function JourneyCard({ journey, onStartClaim }: { journey: PatientClaimJourney; onStartClaim?: (patientId: string) => void }) {
-  const stageIndex = ["01_REGISTER","02_ASSESS_VERIFY","03_PRE_AUTHORIZE","04_TREAT_MONITOR","05_DISCHARGE","06_SUBMIT_CLAIM","07_SETTLE_CLOSE"].indexOf(journey.stage);
-  const stages = ["Register","Assess & verify","Pre-authorize","Treat & monitor","Discharge","Submit claim","Settle & close"];
-  const tracks = [
-    {
-      name: "Patient / Front Desk",
-      captions: ["Register & ID", "Share documents", "Coverage update", "Care updates", "Discharge & payment", "Claim status", "Follow-up"],
-      cells: [
-        "Register patient; capture ID and consent",
-        "Share policy and identity documents",
-        "Receive approval / coverage update",
-        "Receive care and updates",
-        "Receive discharge instructions; pay patient share",
-        "Receive claim status",
-        "Receive follow-up / closure update",
-      ],
-    },
-    {
-      name: "Clinical Team / EHR",
-      captions: ["Profile & encounter", "Diagnosis & plan", "Clinical estimate", "Treatment notes", "Discharge records", "Additional evidence", "Follow-up record"],
-      cells: [
-        "Create patient profile and encounter",
-        "Record diagnosis, tests and treatment plan",
-        "Provide clinical justification and estimate",
-        "Update notes, reports, prescriptions and procedures",
-        "Finalize discharge summary and clinical records",
-        "Provide additional clinical evidence if requested",
-        "Retain record; schedule follow-up",
-      ],
-    },
-    {
-      name: "Insurance / TPA Desk",
-      captions: ["Capture payer", "Verify coverage", "Pre-auth decision", "Cost enhancement", "Final authorization", "Submit claim", "Settlement"],
-      cells: [
-        "Capture insurer / TPA details",
-        "Verify eligibility, network and coverage",
-        "Submit request; record approval or denial",
-        "Request enhancement if costs increase",
-        "Request final cashless authorization",
-        "Submit final claim; respond to queries",
-        "Confirm settlement; resolve deductions",
-      ],
-    },
-  ];
   return (
     <article className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -75,14 +33,14 @@ function JourneyCard({ journey, onStartClaim }: { journey: PatientClaimJourney; 
             </Link>
           )}
             <span className="text-sm font-semibold text-slate-900">{journey.patientName}</span>
-            {journey.uhid && <span className="text-[11px] text-slate-500">UHID {journey.uhid}</span>}
+            {journey.uhid && <span className="text-[11px] text-slate-500">{/^uhid/i.test(journey.uhid) ? journey.uhid : `UHID ${journey.uhid}`}</span>}
             <span className="text-slate-300" aria-hidden="true">•</span>
             <span className="max-w-40 truncate text-xs text-slate-600" title={journey.diagnosis}>{journey.diagnosis}</span>
             {journey.ward && <><span className="text-slate-300" aria-hidden="true">•</span><span className="max-w-32 truncate text-xs text-slate-500" title={journey.ward}>{journey.ward}</span></>}
             <span className="text-slate-300" aria-hidden="true">•</span>
             <span className="max-w-40 truncate text-xs text-slate-500" title={journey.insurerTpa}>{journey.insurerTpa}</span>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {journey.unreadChatCount > 0 && (
             <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-1 text-[10px] font-medium text-rose-700" title={`${journey.unreadChatCount} unread messages`}>
               <MessageCircle size={12} /> {journey.unreadChatCount}
@@ -93,7 +51,7 @@ function JourneyCard({ journey, onStartClaim }: { journey: PatientClaimJourney; 
                 {departmentLabels[journey.pendingDepartment]}
               </span>
             )}
-            <span className={`max-w-48 truncate text-[11px] ${journey.isMyTurn ? "font-semibold text-slate-800" : "text-slate-500"}`} title={journey.statusLabel}>
+            <span className={`max-w-xs text-[11px] leading-tight ${journey.isMyTurn ? "font-semibold text-slate-800" : "text-slate-500"}`} title={journey.statusLabel}>
               {journey.statusLabel}
             </span>
           {journey.pendingDepartment && (
@@ -117,112 +75,7 @@ function JourneyCard({ journey, onStartClaim }: { journey: PatientClaimJourney; 
         </div>
       </div>
 
-      <div className="mt-3 overflow-x-auto">
-        <div className="min-w-[900px]">
-          <div className="grid grid-cols-[144px_repeat(7,minmax(108px,1fr))] border-b border-slate-100 py-1.5">
-            <div />
-            {stages.map((label, index) => (
-              <div key={label} className="flex items-center justify-center gap-1 px-0.5 text-center text-[11px] font-semibold leading-tight text-slate-700">
-                <span className="shrink-0 text-teal-800">{String(index + 1).padStart(2, "0")}</span>
-                <span>{label}</span>
-              </div>
-            ))}
-          </div>
-          {tracks.map((track, trackIndex) => (
-            <div
-              key={track.name}
-              className={`grid grid-cols-[144px_repeat(7,minmax(108px,1fr))] items-start py-2 ${
-                trackIndex < tracks.length - 1 ? "border-b border-slate-100" : ""
-              }`}
-            >
-              <h3 className="w-36 pr-2 pt-0.5 text-xs font-medium leading-tight text-slate-700">{track.name}</h3>
-              {track.cells.map((caption, index) => {
-                const responsibleTrackIndexes = journey.pendingDepartment === "CLINICAL"
-                  ? [1]
-                  : journey.pendingDepartment === "TPA_DESK"
-                    ? index === 1
-                      ? [0, 1, 2]
-                      : [2]
-                    : journey.pendingDepartment === "FRONT_DESK"
-                      ? [0]
-                      : [];
-                const status = journey.pendingDepartment === null
-                  ? "completed"
-                  : journey.isAwaitingClaim
-                    ? index === 0
-                      ? trackIndex === 0
-                        ? "completed"
-                        : trackIndex === 2
-                          ? "active"
-                          : "pending"
-                      : "pending"
-                    : index < stageIndex
-                      ? "completed"
-                      : index === stageIndex
-                        ? responsibleTrackIndexes.includes(trackIndex) ? "active" : "pending"
-                        : "pending";
-                const isLast = index === track.cells.length - 1;
-                const shortCaption = journey.isAwaitingClaim && index === 0
-                  ? trackIndex === 0
-                    ? "Patient identity & Aadhaar verified"
-                    : trackIndex === 1
-                      ? "Clinical encounter pending claim initiation"
-                      : "Action Required — Initiate Claim"
-                  : track.captions[index];
-                const isClickableActive = status === "active";
-                const node = (
-                  <span
-                    className={`relative z-10 flex h-5 w-5 items-center justify-center rounded-full text-[10px] ${
-                      status === "completed"
-                        ? "bg-emerald-600 text-white"
-                        : status === "active"
-                          ? `bg-teal-600 text-white ring-2 ${journey.isAwaitingClaim ? "ring-teal-300 animate-pulse" : "ring-amber-200/80"}`
-                          : "border-2 border-slate-300 bg-white"
-                    }`}
-                    aria-hidden="true"
-                  >
-                    {status === "completed" && <Check size={12} strokeWidth={3} />}
-                    {status === "active" && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
-                  </span>
-                );
-                return (
-                  <div key={`${track.name}-${index}`} title={caption} className="relative flex min-w-0 flex-col items-center px-0.5">
-                    {!isLast && (
-                      <span
-                        className={`absolute left-1/2 -right-1/2 top-2.5 h-0.5 ${
-                          !journey.isAwaitingClaim && index < stageIndex ? "bg-emerald-600" : "bg-slate-200"
-                        }`}
-                        aria-hidden="true"
-                      />
-                    )}
-                    {isClickableActive && journey.isAwaitingClaim ? (
-                      <button
-                        type="button"
-                        onClick={() => journey.patientProfile && onStartClaim?.(journey.patientProfile.patientId)}
-                        aria-label="Start Claim"
-                        className="relative z-10 flex items-center gap-1 rounded-full text-[10px] font-semibold text-teal-700"
-                      >
-                        {node}
-                        {trackIndex === 2 && index === 0 && <span>Start Claim →</span>}
-                      </button>
-                    ) : isClickableActive ? (
-                      <Link
-                        to={journey.actionUrl}
-                        aria-label={`Open active stage: ${stages[index]}`}
-                        title={caption}
-                        className="relative z-10 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-teal-700"
-                      >
-                        {node}
-                      </Link>
-                    ) : node}
-                    <p className="mt-1.5 line-clamp-2 max-w-28 text-center text-[10px] leading-tight text-slate-600" title={caption}>{shortCaption}</p>
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </div>
-      </div>
+      <JourneyMap journey={journey} onStartClaim={onStartClaim} />
     </article>
   );
 }

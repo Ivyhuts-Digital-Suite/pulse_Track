@@ -20,7 +20,7 @@ router.use(requireAuth);
 router.get("/summary/stages", stageCounts);
 router.get("/", listClaims);
 router.get("/journeys", getClaimJourneys);
-router.post("/", allowRoles(UserRole.ADMIN, UserRole.FRONT_DESK), createClaim);
+router.post("/", allowRoles(UserRole.ADMIN, UserRole.FRONT_DESK, UserRole.TPA_DESK), createClaim);
 router.post("/:id/documents", uploadClaimDocument, saveClaimDocument);
 router.get("/:id/documents/:docId/file", downloadClaimDocument);
 router.delete("/:id/documents/:docId", deleteClaimDocument);

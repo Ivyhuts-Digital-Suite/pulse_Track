@@ -12,14 +12,14 @@ import {
   getTpaOptionLabels,
   getTpaOptions,
   getWardDepartmentOptions,
+  idProofTypes,
   uniqueOptions,
 } from "../data/claimOptions";
 import { workflowLabels, workflowStages, type ClaimCase, type PatientClaimJourney, type WorkflowStage } from "../types";
 
 type StageFilter = "ALL" | WorkflowStage;
-const activeWorkflowStages = workflowStages.filter((stage) => stage !== "07_SETTLE_CLOSE");
-const stageTabs: StageFilter[] = ["ALL", ...activeWorkflowStages];
-const canCreateRoles = ["FRONT_DESK", "ADMIN"];
+const stageTabs: StageFilter[] = ["ALL", ...workflowStages];
+const canCreateRoles = ["FRONT_DESK", "TPA_DESK", "ADMIN"];
 
 interface NewClaimForm {
   patientName: string;
@@ -29,6 +29,7 @@ interface NewClaimForm {
   gender: string;
   address: string;
   idProofType: string;
+  consentSigned: boolean;
   admissionDate: string;
   wardDepartment: string;
   insurer: string;
@@ -56,7 +57,8 @@ const emptyForm: NewClaimForm = {
   age: "",
   gender: "",
   address: "",
-  idProofType: "Aadhaar Card",
+  idProofType: "",
+  consentSigned: false,
   admissionDate: new Date().toISOString().slice(0, 10),
   wardDepartment: "",
   insurer: "",
@@ -75,7 +77,7 @@ function formatCurrency(amount: number | null): string {
 }
 
 function isCompletedClaim(claim: ClaimCase): boolean {
-  return claim.isClosed || claim.stage === "07_SETTLE_CLOSE";
+  return claim.isClosed;
 }
 
 function formatPatientGender(gender?: string): string {
@@ -160,7 +162,7 @@ export function ClaimsListPage() {
   const canCreate = Boolean(user && canCreateRoles.includes(user.role));
   const requestedStage = searchParams.get("stage");
   const requestedPatientId = searchParams.get("startPatient");
-  const isCompletedView = searchParams.get("status") === "completed" || requestedStage === "07_SETTLE_CLOSE";
+  const isCompletedView = searchParams.get("status") === "completed";
   const stageFilter: StageFilter = workflowStages.find((stage) => stage === requestedStage) ?? "ALL";
 
   async function refreshActiveStaff(): Promise<void> {
@@ -302,7 +304,7 @@ export function ClaimsListPage() {
     setSearchParams(nextParams, { replace: true });
   }
 
-  function updateForm(field: keyof NewClaimForm, value: string): void {
+  function updateForm<Field extends keyof NewClaimForm>(field: Field, value: NewClaimForm[Field]): void {
     setForm((previous) => ({ ...previous, [field]: value }));
   }
 
@@ -319,7 +321,8 @@ export function ClaimsListPage() {
         age: "",
         gender: "",
         address: "",
-        idProofType: "Aadhaar Card",
+        idProofType: "",
+        consentSigned: false,
       }));
       return;
     }
@@ -332,7 +335,8 @@ export function ClaimsListPage() {
       age: selectedPatient.age === undefined ? "" : String(selectedPatient.age),
       gender: selectedPatient.gender ?? "",
       address: selectedPatient.address ?? "",
-      idProofType: "Aadhaar Card",
+      idProofType: "",
+      consentSigned: false,
     }));
   }
 
@@ -347,6 +351,7 @@ export function ClaimsListPage() {
 
     const payload = {
       ...(selectedPatientRecordId ? { patientRecordId: selectedPatientRecordId } : {}),
+      registration: { consentSigned: form.consentSigned, idProofType: form.idProofType },
       patient: {
         name: form.patientName.trim(),
         patientId: form.patientId.trim(),
@@ -412,7 +417,6 @@ export function ClaimsListPage() {
       age: patient.age === undefined ? "" : String(patient.age),
       gender: patient.gender ?? "",
       address: patient.address ?? "",
-      idProofType: "Aadhaar Card",
     });
     setFormError("");
     setIsCreateOpen(true);
@@ -427,7 +431,7 @@ export function ClaimsListPage() {
     nextParams.delete("startPatient");
     setSearchParams(nextParams, { replace: true });
     if (!canCreate) {
-      setError("Only Front Desk and Admin staff can start a claim.");
+      setError("Only Front Desk, TPA Desk and Admin staff can start a claim.");
       return;
     }
     if (!patient) {
@@ -714,7 +718,8 @@ export function ClaimsListPage() {
                   <label className="text-sm font-medium text-slate-700">Age<input type="number" min="0" max="130" step="1" value={form.age} onChange={(event) => updateForm("age", event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" /></label>
                   <label className="text-sm font-medium text-slate-700">Gender<select value={form.gender} onChange={(event) => updateForm("gender", event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"><option value="">Select gender</option><option value="FEMALE">Female</option><option value="MALE">Male</option><option value="OTHER">Other</option><option value="PREFER_NOT_TO_SAY">Prefer not to say</option></select></label>
                   <label className="text-sm font-medium text-slate-700 sm:col-span-2">Residential Address<textarea value={form.address} onChange={(event) => updateForm("address", event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" /></label>
-                  <label className="text-sm font-medium text-slate-700 sm:col-span-2">ID Proof Type<select value={form.idProofType} onChange={(event) => updateForm("idProofType", event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"><option value="Aadhaar Card">Aadhaar Card</option></select></label>
+                  <label className="text-sm font-medium text-slate-700 sm:col-span-2">ID Proof Type <span className="text-red-600">*</span><select required value={form.idProofType} onChange={(event) => updateForm("idProofType", event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"><option value="">Select ID proof type</option>{idProofTypes.map((type) => <option key={type} value={type}>{type}</option>)}</select></label>
+                  <label className="flex items-start gap-2 text-sm font-medium text-slate-700 sm:col-span-2"><input required type="checkbox" checked={form.consentSigned} onChange={(event) => updateForm("consentSigned", event.target.checked)} className="mt-0.5 h-4 w-4 accent-teal-700" /><span>Patient consent has been signed <span className="text-red-600">*</span></span></label>
                 </div>
               </div>
 

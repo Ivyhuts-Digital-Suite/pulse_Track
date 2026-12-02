@@ -25,11 +25,13 @@ function getActionLabel(
     case "01_REGISTER":
       return "Complete Registration & Send to TPA";
     case "02_ASSESS_VERIFY":
-      return "Verify Policy & Forward to Clinical";
+      return String(values.eligibilityVerified) === "false"
+        ? "Save & Hold: Eligibility Not Verified"
+        : "Verify Policy & Forward to Clinical";
     case "03_PRE_AUTHORIZE":
-      if (role === "CLINICAL") return "Submit Clinical Estimate to TPA";
       if (values.preAuthStatus === "APPROVED") return "Record Approval & Start Treatment";
-      if (values.preAuthStatus === "DENIED") return "Record Denial & Review Claim";
+      if (values.preAuthStatus === "DENIED") return "Record Denial & Hold Claim";
+      if (role === "CLINICAL") return "Submit Clinical Estimate to TPA";
       if (values.preAuthStatus === "PENDING") return "Save Pending Pre-Authorization";
       return "Record Pre-Auth & Start Treatment";
     case "04_TREAT_MONITOR":
@@ -125,6 +127,15 @@ export function StageActionPanel({ claim, onUpdated, selectedStage = claim.stage
   const isFinalStage = currentIndex === workflowStages.length - 1;
   const canComplete = user?.role === "ADMIN" || Boolean(user && config.allowedRoles.includes(user.role));
   const actionLabel = getActionLabel(selectedStage, user?.role, formData);
+  const holdMessage = isReadOnlyStage || selectedStage !== claim.stage
+    ? ""
+    : selectedStage === "02_ASSESS_VERIFY" && claim.stageData?.assessVerify?.eligibilityVerified === false
+      ? "On hold: eligibility is not verified. The claim moves forward once eligibility is recorded as verified."
+      : selectedStage === "03_PRE_AUTHORIZE" && claim.stageData?.preAuthorize?.preAuthStatus === "DENIED"
+        ? "On hold: pre-authorization was denied. Record an approval after an appeal to continue."
+        : selectedStage === "03_PRE_AUTHORIZE" && claim.stageData?.preAuthorize?.preAuthStatus === "PENDING"
+          ? "Waiting for the insurer. The claim moves forward once pre-authorization is approved."
+          : "";
 
   useEffect(() => {
     if (!config.fields.some((field) => ["diagnosis", "insurerName", "tpaName"].includes(field.key))) return;
@@ -248,6 +259,7 @@ export function StageActionPanel({ claim, onUpdated, selectedStage = claim.stage
       <p className="mt-1 text-sm text-slate-500">
         Current stage: {workflowLabels[claim.stage]} · {user?.role?.replace("_", " ")}
       </p>
+      {holdMessage && <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{holdMessage}</p>}
       {claim.statusNote && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">{claim.statusNote}</p>}
 
       {isReadOnlyStage ? (

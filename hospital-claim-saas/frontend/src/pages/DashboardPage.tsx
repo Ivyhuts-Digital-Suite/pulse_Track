@@ -7,7 +7,7 @@ import { PatientClaimJourney } from "../components/dashboard/PatientClaimJourney
 import { RegisterPatientModal } from "../components/patients/RegisterPatientModal";
 import type { ClaimCase } from "../types";
 import type { StaffAccount } from "../data/demoStaff";
-import { getDiagnosisOptions, getPayerOptions, getTpaOptionLabels, getTpaOptions, getWardDepartmentOptions } from "../data/claimOptions";
+import { getDiagnosisOptions, getPayerOptions, getTpaOptionLabels, getTpaOptions, getWardDepartmentOptions, idProofTypes } from "../data/claimOptions";
 import { SmartCombobox } from "../components/SmartCombobox";
 
 interface StageCount { _id: WorkflowStage; count: number; closedCount?: number }
@@ -30,6 +30,7 @@ interface DashboardClaimForm {
   gender: string;
   address: string;
   idProofType: string;
+  consentSigned: boolean;
   admissionDate: string;
   wardDepartment: string;
   insurer: string;
@@ -82,7 +83,8 @@ export function DashboardPage() {
       age: patient.age === undefined ? "" : String(patient.age),
       gender: patient.gender ?? "",
       address: patient.address ?? "",
-      idProofType: "Aadhaar Card",
+      idProofType: "",
+      consentSigned: false,
       admissionDate: new Date().toISOString().slice(0, 10),
       wardDepartment: "",
       insurer: "",
@@ -105,6 +107,7 @@ export function DashboardPage() {
     try {
       await axiosClient.post("/claims", {
         patientRecordId: claimForm.patientRecordId,
+        registration: { consentSigned: claimForm.consentSigned, idProofType: claimForm.idProofType },
         patient: {
           name: claimForm.patientName,
           patientId: claimForm.patientId,
@@ -201,7 +204,8 @@ export function DashboardPage() {
                 <label className="text-sm font-medium">Date of Birth<input type="date" value={claimForm.dateOfBirth} readOnly className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2" /></label>
                 <label className="text-sm font-medium">Age<input type="number" value={claimForm.age} readOnly className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2" /></label>
                 <label className="text-sm font-medium">Gender<input value={claimForm.gender} readOnly className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2" /></label>
-                <label className="text-sm font-medium">ID Proof Type<select value={claimForm.idProofType} disabled className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2"><option>Aadhaar Card</option></select></label>
+                <label className="text-sm font-medium">ID Proof Type *<select required value={claimForm.idProofType} onChange={(event) => setClaimForm((previous) => previous && ({ ...previous, idProofType: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"><option value="">Select ID proof type</option>{idProofTypes.map((type) => <option key={type} value={type}>{type}</option>)}</select></label>
+                <label className="flex items-start gap-2 text-sm font-medium text-slate-700 sm:col-span-2"><input required type="checkbox" checked={claimForm.consentSigned} onChange={(event) => setClaimForm((previous) => previous && ({ ...previous, consentSigned: event.target.checked }))} className="mt-0.5 h-4 w-4 accent-teal-700" /><span>Patient consent has been signed <span className="text-red-600">*</span></span></label>
                 <label className="text-sm font-medium sm:col-span-2">Residential Address<textarea value={claimForm.address} readOnly className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2" /></label>
                 <label className="text-sm font-medium">Admission Date *<input required type="date" value={claimForm.admissionDate} onChange={(event) => setClaimForm((previous) => previous && ({ ...previous, admissionDate: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" /></label>
                 <div><label htmlFor="dashboard-ward" className="text-sm font-medium">Ward / Department</label><SmartCombobox id="dashboard-ward" value={claimForm.wardDepartment} options={wardOptions} onChange={(value) => setClaimForm((previous) => previous && ({ ...previous, wardDepartment: value }))} placeholder="Choose or enter a ward" /></div>

@@ -64,7 +64,7 @@ export async function listUnclaimedPatients(hospitalId: string, openClaimsOnly: 
        SELECT 1 FROM claim_cases c
        WHERE c.hospital_id = p.hospital_id
          AND (c.patient_record_id = p.id OR c.patient->>'patientId' = p.uhid)
-         ${openClaimsOnly ? "AND NOT c.is_closed AND c.stage NOT IN ('07_SETTLE_CLOSE', 'CLOSED')" : ""}
+         ${openClaimsOnly ? "AND NOT c.is_closed AND c.stage <> 'CLOSED'" : ""}
      )
      ORDER BY p.updated_at DESC`,
     [hospitalId],

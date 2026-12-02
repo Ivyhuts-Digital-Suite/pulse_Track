@@ -22,6 +22,8 @@ export const wardDepartmentPresets = [
   "Medicine",
 ];
 
+export const idProofTypes = ["Aadhaar Card", "PAN Card", "Passport", "Voter ID", "Driving Licence"];
+
 export function uniqueOptions(values: Array<string | undefined>): string[] {
   const distinct = new Map<string, string>();
   for (const value of values) {

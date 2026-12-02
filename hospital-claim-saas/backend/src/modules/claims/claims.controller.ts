@@ -15,7 +15,8 @@ import {
 import { findTenantPatient, listUnclaimedPatients } from "../../repositories/patient.repository";
 import { isId, newId, userSummaries } from "../../repositories/shared";
 import { UserRole, WorkflowStage, WORKFLOW_STAGES } from "../../types/workflow.types";
-import { claimUploadsDirectory } from "../../middleware/upload.middleware";
+import { claimUploadsDirectory, storedFileName } from "../../middleware/upload.middleware";
+import { deleteClaimFile, findClaimFile, insertClaimFile } from "../../repositories/claimFile.repository";
 import { recordAuditEvent } from "../audit/audit.service";
 import { getPatientClaimJourneys, type JourneyViewStatus } from "../../services/journey.service";
 
@@ -24,6 +25,10 @@ const nonNegativeNumber = z.number().finite().nonnegative();
 const patientIdentifier = nonEmptyString;
 const newClaimSchema = z.object({
   patientRecordId: z.string().regex(/^[a-f\d]{24}$/i).optional(),
+  registration: z.object({
+    consentSigned: z.literal(true),
+    idProofType: nonEmptyString,
+  }).strict(),
   patient: z.object({
     name: nonEmptyString,
     patientId: patientIdentifier,
@@ -149,6 +154,26 @@ const documentTypes = [
 
 const documentTypeSchema = z.enum(documentTypes);
 
+/** Journey map steps a document can be attached to. */
+const journeyStepSchema = z.enum([
+  "tpa:eligibility",
+  "tpa:preAuthRequest",
+  "tpa:preAuthQuery",
+  "tpa:enhancementRequest",
+  "tpa:dischargeRequest",
+  "tpa:patientShare",
+  "tpa:claimFile",
+  "tpa:deficiencyReply",
+  "tpa:reconciliation",
+  "insurer:requestReview",
+  "insurer:preAuthDecision",
+  "insurer:enhancementDecision",
+  "insurer:finalApproval",
+  "insurer:fileScrutiny",
+  "insurer:paymentClearance",
+  "insurer:payment",
+]).optional();
+
 function toIsoDate(date: string): string {
   return new Date(`${date}T00:00:00.000Z`).toISOString();
 }
@@ -156,6 +181,12 @@ function toIsoDate(date: string): string {
 /** Claims still marked as registration are presented at the assessment stage. */
 function withEffectiveStage<T extends Pick<ClaimRecord, "stage">>(claim: T): T {
   return claim.stage === WorkflowStage.REGISTER ? { ...claim, stage: WorkflowStage.ASSESS_VERIFY } : claim;
+}
+
+function isOnHold(stage: WorkflowStage, data: Record<string, unknown>): boolean {
+  if (stage === WorkflowStage.ASSESS_VERIFY) return data.eligibilityVerified !== true;
+  if (stage === WorkflowStage.PRE_AUTHORIZE) return data.preAuthStatus !== "APPROVED";
+  return false;
 }
 
 /** Copies the fields that a completed stage also updates on the claim itself. */
@@ -191,7 +222,9 @@ async function removeUpload(fileName: string): Promise<void> {
   if (path.basename(fileName) !== fileName) {
     throw new Error("Stored document filename is invalid");
   }
-  await unlink(path.join(claimUploadsDirectory, fileName));
+  await unlink(path.join(claimUploadsDirectory, fileName)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+  });
 }
 
 export async function listClaims(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -234,7 +267,7 @@ export async function createClaim(req: Request, res: Response, next: NextFunctio
       return;
     }
 
-    const { patient, encounter, policy, patientRecordId } = parsedBody.data;
+    const { patient, encounter, policy, patientRecordId, registration } = parsedBody.data;
     if (patientRecordId) {
       const patientRecord = await findTenantPatient(patientRecordId, req.user!.hospitalId);
       if (!patientRecord) {
@@ -269,8 +302,8 @@ export async function createClaim(req: Request, res: Response, next: NextFunctio
       ],
       stageData: {
         register: {
-          consentSigned: false,
-          idProofType: "Aadhaar Card",
+          consentSigned: registration.consentSigned,
+          idProofType: registration.idProofType,
           insurerName: policy.insurer ?? "",
           tpaName: policy.tpa ?? "",
           policyNumber: policy.policyNumber,
@@ -358,6 +391,19 @@ export async function advanceClaim(req: Request, res: Response, next: NextFuncti
       claim.stageData = { ...claim.stageData, [stageDataPaths[activeStage]]: data };
       applyStageData(claim, activeStage, parsedData.data);
 
+      // A stage that fails its gate keeps what was entered, but the claim does not move forward.
+      if (isOnHold(activeStage, data)) {
+        claim.statusNote = typeof note === "string" ? note.trim() : undefined;
+        const held = await saveClaim(claim, client);
+        await recordAuditEvent(actor, held._id, "STAGE_ON_HOLD", {
+          stage: activeStage,
+          eligibilityVerified: data.eligibilityVerified,
+          preAuthStatus: data.preAuthStatus,
+          note: held.statusNote,
+        }, client);
+        return { status: 200, body: held };
+      }
+
       const recordStage = (stage: WorkflowStage, completedAt: Date) => {
         if (!claim.stageHistory.some((entry) => entry.stage === stage)) {
           claim.stageHistory.push({ stage, completedAt });
@@ -391,11 +437,9 @@ export async function advanceClaim(req: Request, res: Response, next: NextFuncti
 }
 
 export async function uploadClaimDocument(req: Request, res: Response, next: NextFunction): Promise<void> {
-  let attachedToClaim = false;
   try {
     const claimId = routeParam(req.params.id);
     if (!isId(claimId)) {
-      if (req.file) await unlink(req.file.path);
       res.status(400).json({ message: "Invalid claim identifier" });
       return;
     }
@@ -407,8 +451,12 @@ export async function uploadClaimDocument(req: Request, res: Response, next: Nex
 
     const parsedType = documentTypeSchema.safeParse(req.body?.docType);
     if (!parsedType.success) {
-      await unlink(file.path);
       res.status(400).json({ message: "A valid document type is required" });
+      return;
+    }
+    const parsedStep = journeyStepSchema.safeParse(req.body?.journeyStep);
+    if (!parsedStep.success) {
+      res.status(400).json({ message: "Unknown journey step" });
       return;
     }
 
@@ -417,38 +465,34 @@ export async function uploadClaimDocument(req: Request, res: Response, next: Nex
       if (!claim) return null;
       const document: ClaimDocumentRecord = {
         _id: newId(),
-        fileName: file.filename,
+        fileName: storedFileName(file.mimetype),
         originalName: path.basename(file.originalname).slice(0, 255),
         mimeType: file.mimetype,
         size: file.size,
         docType: parsedType.data,
+        ...(parsedStep.data ? { journeyStep: parsedStep.data } : {}),
         stage: claim.stage,
         uploadedBy: req.user!.userId,
         uploadedAt: new Date(),
       };
       claim.documents.push(document);
       await saveClaim(claim, client);
+      await insertClaimFile(document._id, claim._id, file.buffer, client);
       await recordAuditEvent(req.user!, claim._id, "DOCUMENT_UPLOADED", {
         documentId: document._id,
         originalName: document.originalName,
         docType: document.docType,
         stage: document.stage,
+        journeyStep: document.journeyStep,
       }, client);
       return document;
     });
     if (!uploadedDocument) {
-      await unlink(file.path);
       res.status(404).json({ message: "Claim not found" });
       return;
     }
-    attachedToClaim = true;
     res.status(201).json(uploadedDocument);
   } catch (error) {
-    if (req.file && !attachedToClaim) {
-      await unlink(req.file.path).catch((cleanupError: unknown) => {
-        console.error("Failed to clean up an unrecorded upload", cleanupError);
-      });
-    }
     next(error);
   }
 }
@@ -467,6 +511,7 @@ export async function deleteClaimDocument(req: Request, res: Response, next: Nex
       const document = claim.documents.find((item) => item._id === documentId);
       if (!document) return "Document not found";
 
+      await deleteClaimFile(document._id, claim._id, client);
       await removeUpload(document.fileName);
       claim.documents = claim.documents.filter((item) => item._id !== documentId);
       await saveClaim(claim, client);
@@ -506,7 +551,8 @@ export async function downloadClaimDocument(req: Request, res: Response, next: N
       res.status(404).json({ message: "Document not found" });
       return;
     }
-    if (path.basename(document.fileName) !== document.fileName) {
+    const content = await findClaimFile(document._id, claim._id);
+    if (!content && path.basename(document.fileName) !== document.fileName) {
       res.status(500).json({ message: "Stored document filename is invalid" });
       return;
     }
@@ -514,8 +560,12 @@ export async function downloadClaimDocument(req: Request, res: Response, next: N
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Content-Disposition", req.query.inline === "true" ? "inline" : "attachment");
     res.type(document.mimeType);
+    if (content) {
+      res.send(content);
+      return;
+    }
     res.sendFile(path.join(claimUploadsDirectory, document.fileName), (error) => {
-      if (error) next(error);
+      if (error) res.status(404).json({ message: "The stored file is no longer available" });
     });
   } catch (error) {
     next(error);
