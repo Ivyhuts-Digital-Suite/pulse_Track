@@ -1,7 +1,24 @@
 import mongoose from "mongoose";
 import { env } from "./env";
 
-export async function connectToDatabase(): Promise<void> {
-  await mongoose.connect(env.MONGODB_URI);
-  console.info("Connected to MongoDB");
+let connectionPromise: Promise<typeof mongoose> | null = null;
+
+export async function connectDB(): Promise<typeof mongoose> {
+  if (mongoose.connection.readyState === 1) {
+    return mongoose;
+  }
+
+  if (!connectionPromise) {
+    connectionPromise = mongoose.connect(env.MONGODB_URI).then((connection) => {
+      console.info("Connected to MongoDB");
+      return connection;
+    }).catch((error: unknown) => {
+      connectionPromise = null;
+      throw error;
+    });
+  }
+
+  return connectionPromise;
 }
+
+export const connectToDatabase = connectDB;

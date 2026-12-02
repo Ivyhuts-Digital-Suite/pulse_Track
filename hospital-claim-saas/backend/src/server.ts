@@ -9,7 +9,9 @@ async function startServer(): Promise<void> {
   });
 }
 
-startServer().catch((error: unknown) => {
-  console.error("Failed to start API", error);
-  process.exitCode = 1;
-});
+if (!process.env.VERCEL) {
+  startServer().catch((error: unknown) => {
+    console.error("Failed to start API", error);
+    process.exitCode = 1;
+  });
+}

@@ -26,4 +26,5 @@ app.use("/api/users", usersRoutes);
 app.use("/api/patients", patientsRoutes);
 app.use(errorHandler);
 
+export { app };
 export default app;
