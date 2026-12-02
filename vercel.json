@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
   "framework": null,
-  "installCommand": "npm install --prefix hospital-claim-saas/backend && npm install --prefix hospital-claim-saas/frontend",
+  "installCommand": "npm install --include=dev --prefix hospital-claim-saas/backend && npm install --include=dev --prefix hospital-claim-saas/frontend",
   "buildCommand": "npm run build",
   "outputDirectory": "hospital-claim-saas/frontend/dist",
   "rewrites": [

@@ -4,7 +4,7 @@
   "scripts": {
     "dev": "npm run dev --prefix hospital-claim-saas",
     "seed": "npm run seed --prefix hospital-claim-saas",
-    "install:all": "npm install --prefix hospital-claim-saas/backend && npm install --prefix hospital-claim-saas/frontend",
-    "build": "npm install --prefix hospital-claim-saas/backend && npm install --prefix hospital-claim-saas/frontend && npm run build --prefix hospital-claim-saas/backend && npm run build --prefix hospital-claim-saas/frontend"
+    "install:all": "npm install --include=dev --prefix hospital-claim-saas/backend && npm install --include=dev --prefix hospital-claim-saas/frontend",
+    "build": "npm install --include=dev --prefix hospital-claim-saas/backend && npm install --include=dev --prefix hospital-claim-saas/frontend && npm run build --prefix hospital-claim-saas/backend && npm run build --prefix hospital-claim-saas/frontend"
   }
 }
