@@ -1,10 +1,12 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
+  "framework": null,
   "installCommand": "npm install --prefix hospital-claim-saas/backend && npm install --prefix hospital-claim-saas/frontend",
   "buildCommand": "npm run build",
   "outputDirectory": "hospital-claim-saas/frontend/dist",
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/index.ts" },
+    { "source": "/api/(.*)", "destination": "/api/index" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
