@@ -9,7 +9,10 @@ export async function connectDB(): Promise<typeof mongoose> {
   }
 
   if (!connectionPromise) {
-    connectionPromise = mongoose.connect(env.MONGODB_URI).then((connection) => {
+    connectionPromise = mongoose.connect(env.MONGODB_URI, {
+      serverSelectionTimeoutMS: 5000,
+      connectTimeoutMS: 5000,
+    }).then((connection) => {
       console.info("Connected to MongoDB");
       return connection;
     }).catch((error: unknown) => {
