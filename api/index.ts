@@ -1,4 +1,4 @@
-type ExpressApp = typeof import("../hospital-claim-saas/backend/src/app").default;
+type ExpressApp = typeof import("../hospital-claim-saas/backend/src/app.js").app;
 type ApiRequest = Parameters<ExpressApp>[0];
 type ApiResponse = Parameters<ExpressApp>[1];
 
@@ -9,9 +9,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     return;
   }
 
-  let database: typeof import("../hospital-claim-saas/backend/src/config/db");
+  let database: typeof import("../hospital-claim-saas/backend/src/config/db.js");
   try {
-    database = await import("../hospital-claim-saas/backend/src/config/db");
+    database = await import("../hospital-claim-saas/backend/src/config/db.js");
   } catch (error) {
     console.error("API database configuration failed", error);
     res.status(500).json({ message: "API configuration failed. Check the backend environment variables." });
@@ -27,7 +27,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
   }
 
   try {
-    const { seedDemoUsersIfDatabaseEmpty } = await import("../hospital-claim-saas/backend/src/services/demoSeed.service");
+    const { seedDemoUsersIfDatabaseEmpty } = await import("../hospital-claim-saas/backend/src/services/demoSeed.service.js");
     await seedDemoUsersIfDatabaseEmpty();
   } catch (error) {
     console.error("Database initialization failed", error);
@@ -36,7 +36,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
   }
 
   try {
-    const { default: app } = await import("../hospital-claim-saas/backend/src/app");
+    const { app } = await import("../hospital-claim-saas/backend/src/app.js");
     app(req, res);
   } catch (error) {
     console.error("API request initialization failed", error);
