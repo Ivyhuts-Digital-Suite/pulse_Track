@@ -1,6 +1,6 @@
 import type { ErrorRequestHandler } from "express";
-import mongoose from "mongoose";
 import multer from "multer";
+import { isUniqueViolation } from "../repositories/shared";
 import { UnsupportedDocumentTypeError } from "./upload.middleware";
 
 export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
@@ -13,12 +13,8 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
     res.status(400).json({ message: error.message });
     return;
   }
-  if (error instanceof mongoose.Error.ValidationError) {
-    res.status(400).json({ message: error.message });
-    return;
-  }
-  if (error instanceof mongoose.Error.CastError) {
-    res.status(400).json({ message: "Invalid resource identifier" });
+  if (isUniqueViolation(error)) {
+    res.status(409).json({ message: "This record already exists" });
     return;
   }
 

@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { z } from "zod";
-import { Patient } from "../../models/Patient.model";
+import { insertPatient, listTenantPatients, patientUhidExists } from "../../repositories/patient.repository";
 
 function redactAadhaarDigits(value: string): string {
   return value
@@ -21,8 +21,7 @@ const patientSchema = z.object({
 
 export async function listPatients(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const patients = await Patient.find({ hospitalId: req.user!.hospitalId }).sort({ updatedAt: -1 });
-    res.json(patients);
+    res.json(await listTenantPatients(req.user!.hospitalId));
   } catch (error) {
     next(error);
   }
@@ -40,12 +39,11 @@ export async function createPatient(req: Request, res: Response, next: NextFunct
       res.status(400).json({ message: "A valid 12-digit Aadhaar number is required as the Patient UHID." });
       return;
     }
-    const exists = await Patient.exists({ hospitalId: req.user!.hospitalId, uhid });
-    if (exists) {
+    if (await patientUhidExists(req.user!.hospitalId, uhid)) {
       res.status(409).json({ message: "A patient with this Aadhaar UHID is already registered." });
       return;
     }
-    const patient = await Patient.create({
+    const patient = await insertPatient({
       hospitalId: req.user!.hospitalId,
       uhid,
       fullName: parsed.data.fullName,
@@ -53,7 +51,6 @@ export async function createPatient(req: Request, res: Response, next: NextFunct
       age: parsed.data.age,
       gender: parsed.data.gender,
       address: parsed.data.address,
-      idVerificationReference: "[Aadhaar Redacted]",
       verificationMethod: parsed.data.verificationMethod ?? "MANUAL",
     });
     res.status(201).json(patient);

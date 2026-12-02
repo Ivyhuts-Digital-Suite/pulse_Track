@@ -1,10 +1,19 @@
 import type { Request, Response, NextFunction } from "express";
 import { unlink } from "fs/promises";
 import path from "path";
-import { Types } from "mongoose";
 import { z } from "zod";
-import { ClaimCase } from "../../models/ClaimCase.model";
-import { Patient } from "../../models/Patient.model";
+import { transaction } from "../../config/db";
+import {
+  countClaimsByStage,
+  findTenantClaim,
+  insertClaim,
+  listTenantClaims,
+  saveClaim,
+  type ClaimDocumentRecord,
+  type ClaimRecord,
+} from "../../repositories/claim.repository";
+import { findTenantPatient, listUnclaimedPatients } from "../../repositories/patient.repository";
+import { isId, newId, userSummaries } from "../../repositories/shared";
 import { UserRole, WorkflowStage, WORKFLOW_STAGES } from "../../types/workflow.types";
 import { claimUploadsDirectory } from "../../middleware/upload.middleware";
 import { recordAuditEvent } from "../audit/audit.service";
@@ -140,6 +149,40 @@ const documentTypes = [
 
 const documentTypeSchema = z.enum(documentTypes);
 
+function toIsoDate(date: string): string {
+  return new Date(`${date}T00:00:00.000Z`).toISOString();
+}
+
+/** Claims still marked as registration are presented at the assessment stage. */
+function withEffectiveStage<T extends Pick<ClaimRecord, "stage">>(claim: T): T {
+  return claim.stage === WorkflowStage.REGISTER ? { ...claim, stage: WorkflowStage.ASSESS_VERIFY } : claim;
+}
+
+/** Copies the fields that a completed stage also updates on the claim itself. */
+function applyStageData(claim: ClaimRecord, stage: WorkflowStage, parsed: unknown): void {
+  if (stage === WorkflowStage.REGISTER) {
+    const data = parsed as z.infer<typeof stageDataSchemas[WorkflowStage.REGISTER]>;
+    claim.policy = { ...claim.policy, insurer: data.insurerName, tpa: data.tpaName, policyNumber: data.policyNumber };
+  } else if (stage === WorkflowStage.ASSESS_VERIFY) {
+    const data = parsed as z.infer<typeof stageDataSchemas[WorkflowStage.ASSESS_VERIFY]>;
+    if (data.insurerName !== undefined) claim.policy.insurer = data.insurerName;
+    if (data.tpaName !== undefined) claim.policy.tpa = data.tpaName;
+    if (data.policyNumber !== undefined) claim.policy.policyNumber = data.policyNumber;
+    if (data.estimatedAmount !== undefined) claim.encounter.estimatedAmount = data.estimatedAmount;
+  } else if (stage === WorkflowStage.PRE_AUTHORIZE) {
+    const data = parsed as z.infer<typeof stageDataSchemas[WorkflowStage.PRE_AUTHORIZE]>;
+    claim.encounter.diagnosis = data.diagnosis;
+    claim.encounter.estimatedAmount = data.estimatedCost;
+  } else if (stage === WorkflowStage.TREAT_MONITOR) {
+    const data = parsed as z.infer<typeof stageDataSchemas[WorkflowStage.TREAT_MONITOR]>;
+    claim.encounter.diagnosis = data.diagnosis;
+    claim.encounter.estimatedAmount = data.estimatedCost;
+  } else if (stage === WorkflowStage.DISCHARGE) {
+    const data = parsed as z.infer<typeof stageDataSchemas[WorkflowStage.DISCHARGE]>;
+    claim.encounter.diagnosis = data.diagnosis;
+  }
+}
+
 function routeParam(value: string | string[]): string {
   return Array.isArray(value) ? value[0] : value;
 }
@@ -153,14 +196,8 @@ async function removeUpload(fileName: string): Promise<void> {
 
 export async function listClaims(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const claims = await ClaimCase.find({ hospitalId: req.user!.hospitalId }).sort({ updatedAt: -1 });
-    res.json(claims.map((claim) => {
-      const effective = claim.stage === WorkflowStage.REGISTER ? WorkflowStage.ASSESS_VERIFY : claim.stage;
-      if (claim.stage === WorkflowStage.REGISTER) {
-        claim.set("stage", effective);
-      }
-      return claim;
-    }));
+    const claims = await listTenantClaims(req.user!.hospitalId);
+    res.json(claims.map(withEffectiveStage));
   } catch (error) {
     next(error);
   }
@@ -199,10 +236,7 @@ export async function createClaim(req: Request, res: Response, next: NextFunctio
 
     const { patient, encounter, policy, patientRecordId } = parsedBody.data;
     if (patientRecordId) {
-      const patientRecord = await Patient.findOne({
-        _id: patientRecordId,
-        hospitalId: req.user!.hospitalId,
-      }).select("_id uhid fullName dateOfBirth age gender address");
+      const patientRecord = await findTenantPatient(patientRecordId, req.user!.hospitalId);
       if (!patientRecord) {
         res.status(404).json({ message: "Registered patient not found" });
         return;
@@ -212,14 +246,18 @@ export async function createClaim(req: Request, res: Response, next: NextFunctio
         return;
       }
     }
-    const claim = await ClaimCase.create({
+    const claim = await insertClaim({
       hospitalId: req.user!.hospitalId,
       createdBy: req.user!.userId,
-      ...(patientRecordId ? { patientRecordId: new Types.ObjectId(patientRecordId) } : {}),
-      patient,
+      patientRecordId,
+      patient: {
+        ...patient,
+        name: patient.name,
+        ...(patient.dateOfBirth ? { dateOfBirth: toIsoDate(patient.dateOfBirth) } : {}),
+      },
       encounter: {
         ...encounter,
-        admissionDate: new Date(`${encounter.admissionDate}T00:00:00.000Z`),
+        admissionDate: toIsoDate(encounter.admissionDate),
       },
       policy,
       stage: WorkflowStage.ASSESS_VERIFY,
@@ -248,21 +286,24 @@ export async function createClaim(req: Request, res: Response, next: NextFunctio
 
 export async function getClaim(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const claimId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-    if (!Types.ObjectId.isValid(claimId)) {
+    const claimId = routeParam(req.params.id);
+    if (!isId(claimId)) {
       res.status(400).json({ message: "Invalid claim identifier" });
       return;
     }
-    const claim = await ClaimCase.findOne({ _id: claimId, hospitalId: req.user!.hospitalId })
-      .populate("documents.uploadedBy", "name role");
+    const claim = await findTenantClaim(claimId, req.user!.hospitalId);
     if (!claim) {
       res.status(404).json({ message: "Claim not found" });
       return;
     }
-    if (claim.stage === WorkflowStage.REGISTER) {
-      claim.set("stage", WorkflowStage.ASSESS_VERIFY);
-    }
-    res.json(claim);
+    const uploaders = await userSummaries(claim.documents.map((document) => document.uploadedBy));
+    res.json(withEffectiveStage({
+      ...claim,
+      documents: claim.documents.map((document) => ({
+        ...document,
+        uploadedBy: uploaders.get(document.uploadedBy) ?? null,
+      })),
+    }));
   } catch (error) {
     next(error);
   }
@@ -270,129 +311,80 @@ export async function getClaim(req: Request, res: Response, next: NextFunction):
 
 export async function advanceClaim(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const claimId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-    if (!Types.ObjectId.isValid(claimId)) {
+    const claimId = routeParam(req.params.id);
+    if (!isId(claimId)) {
       res.status(400).json({ message: "Invalid claim identifier" });
       return;
     }
-    const claim = await ClaimCase.findOne({ _id: claimId, hospitalId: req.user!.hospitalId });
-    if (!claim) {
-      res.status(404).json({ message: "Claim not found" });
-      return;
-    }
+    const result = await transaction(async (client): Promise<{ status: number; body: unknown }> => {
+      const claim = await findTenantClaim(claimId, req.user!.hospitalId, { client, lock: true });
+      if (!claim) return { status: 404, body: { message: "Claim not found" } };
 
-    const effectiveStage = claim.stage === WorkflowStage.REGISTER
-      ? WorkflowStage.ASSESS_VERIFY
-      : claim.stage as WorkflowStage;
-    const currentIndex = WORKFLOW_STAGES.indexOf(effectiveStage);
-    const activeStage = effectiveStage;
-    const nextStage = WORKFLOW_STAGES[currentIndex + 1];
-    const isFinalStage = currentIndex === WORKFLOW_STAGES.length - 1;
-    const isClosing = isFinalStage && req.body?.stage === activeStage;
-    if (
-      currentIndex < 0 ||
-      (isFinalStage ? !isClosing : req.body?.stage !== nextStage)
-    ) {
-      res.status(400).json({ message: "Claims can only advance to the next workflow stage" });
-      return;
-    }
-    if (claim.isClosed) {
-      res.status(409).json({ message: "This claim has already been settled and closed" });
-      return;
-    }
-
-    const actor = req.user!;
-    if (actor.role !== UserRole.ADMIN && !stageRoles[activeStage].includes(actor.role)) {
-      res.status(403).json({
-        message: `The ${activeStage} stage can only be completed by: ${stageRoles[activeStage].join(", ")}`,
-        allowedRoles: stageRoles[activeStage],
-      });
-      return;
-    }
-
-    const parsedData = stageDataSchemas[activeStage].safeParse(req.body?.data);
-    if (!parsedData.success) {
-      res.status(400).json({
-        message: "Stage data validation failed",
-        errors: parsedData.error.flatten(),
-      });
-      return;
-    }
-    const note = req.body?.note;
-    if (note !== undefined && (typeof note !== "string" || note.length > 2000)) {
-      res.status(400).json({ message: "Stage note must be a string of 2000 characters or fewer" });
-      return;
-    }
-
-    const previousStage = claim.stage;
-    claim.set(`stageData.${stageDataPaths[activeStage]}`, parsedData.data);
-    if (activeStage === WorkflowStage.REGISTER) {
-      const registerData = parsedData.data as z.infer<typeof stageDataSchemas[WorkflowStage.REGISTER]>;
-      claim.set("policy.insurer", registerData.insurerName);
-      claim.set("policy.tpa", registerData.tpaName);
-      claim.set("policy.policyNumber", registerData.policyNumber);
-    } else if (activeStage === WorkflowStage.ASSESS_VERIFY) {
-      const assessmentData = parsedData.data as z.infer<typeof stageDataSchemas[WorkflowStage.ASSESS_VERIFY]>;
-      if (assessmentData.insurerName !== undefined) claim.set("policy.insurer", assessmentData.insurerName);
-      if (assessmentData.tpaName !== undefined) claim.set("policy.tpa", assessmentData.tpaName);
-      if (assessmentData.policyNumber !== undefined) claim.set("policy.policyNumber", assessmentData.policyNumber);
-      if (assessmentData.estimatedAmount !== undefined) claim.set("encounter.estimatedAmount", assessmentData.estimatedAmount);
-    } else if (activeStage === WorkflowStage.PRE_AUTHORIZE) {
-      const preAuthorizationData = parsedData.data as z.infer<typeof stageDataSchemas[WorkflowStage.PRE_AUTHORIZE]>;
-      claim.set("encounter.diagnosis", preAuthorizationData.diagnosis);
-      claim.set("encounter.estimatedAmount", preAuthorizationData.estimatedCost);
-    } else if (activeStage === WorkflowStage.TREAT_MONITOR) {
-      const treatmentData = parsedData.data as z.infer<typeof stageDataSchemas[WorkflowStage.TREAT_MONITOR]>;
-      claim.set("encounter.diagnosis", treatmentData.diagnosis);
-      claim.set("encounter.estimatedAmount", treatmentData.estimatedCost);
-    } else if (activeStage === WorkflowStage.DISCHARGE) {
-      const dischargeData = parsedData.data as z.infer<typeof stageDataSchemas[WorkflowStage.DISCHARGE]>;
-      claim.set("encounter.diagnosis", dischargeData.diagnosis);
-    }
-    if (isClosing) {
-      claim.isClosed = true;
-      claim.closedAt = new Date();
-      const settlementAlreadyRecorded = claim.stageHistory.some(
-        (entry: { stage: WorkflowStage }) => entry.stage === WorkflowStage.SETTLE_CLOSE,
-      );
-      if (!settlementAlreadyRecorded) {
-        claim.stageHistory.push({
-          stage: WorkflowStage.SETTLE_CLOSE,
-          completedAt: claim.closedAt,
-        });
+      const activeStage = claim.stage === WorkflowStage.REGISTER ? WorkflowStage.ASSESS_VERIFY : claim.stage;
+      const currentIndex = WORKFLOW_STAGES.indexOf(activeStage);
+      const nextStage = WORKFLOW_STAGES[currentIndex + 1];
+      const isFinalStage = currentIndex === WORKFLOW_STAGES.length - 1;
+      const isClosing = isFinalStage && req.body?.stage === activeStage;
+      if (currentIndex < 0 || (isFinalStage ? !isClosing : req.body?.stage !== nextStage)) {
+        return { status: 400, body: { message: "Claims can only advance to the next workflow stage" } };
       }
-    } else {
-      if (activeStage === WorkflowStage.ASSESS_VERIFY) {
-        const registerAlreadyRecorded = claim.stageHistory.some(
-          (entry: { stage: WorkflowStage }) => entry.stage === WorkflowStage.REGISTER,
-        );
-        if (!registerAlreadyRecorded && claim.stage === WorkflowStage.REGISTER) {
-          claim.stageHistory.push({
-            stage: WorkflowStage.REGISTER,
-            completedAt: new Date(),
-          });
+      if (claim.isClosed) {
+        return { status: 409, body: { message: "This claim has already been settled and closed" } };
+      }
+
+      const actor = req.user!;
+      if (actor.role !== UserRole.ADMIN && !stageRoles[activeStage].includes(actor.role)) {
+        return {
+          status: 403,
+          body: {
+            message: `The ${activeStage} stage can only be completed by: ${stageRoles[activeStage].join(", ")}`,
+            allowedRoles: stageRoles[activeStage],
+          },
+        };
+      }
+
+      const parsedData = stageDataSchemas[activeStage].safeParse(req.body?.data);
+      if (!parsedData.success) {
+        return { status: 400, body: { message: "Stage data validation failed", errors: parsedData.error.flatten() } };
+      }
+      const note = req.body?.note;
+      if (note !== undefined && (typeof note !== "string" || note.length > 2000)) {
+        return { status: 400, body: { message: "Stage note must be a string of 2000 characters or fewer" } };
+      }
+
+      const previousStage = claim.stage;
+      const data: Record<string, unknown> = { ...parsedData.data };
+      if (typeof data.followUpDate === "string") data.followUpDate = toIsoDate(data.followUpDate);
+      claim.stageData = { ...claim.stageData, [stageDataPaths[activeStage]]: data };
+      applyStageData(claim, activeStage, parsedData.data);
+
+      const recordStage = (stage: WorkflowStage, completedAt: Date) => {
+        if (!claim.stageHistory.some((entry) => entry.stage === stage)) {
+          claim.stageHistory.push({ stage, completedAt });
         }
+      };
+      if (isClosing) {
+        claim.isClosed = true;
+        claim.closedAt = new Date();
+        recordStage(WorkflowStage.SETTLE_CLOSE, claim.closedAt);
+      } else {
+        if (activeStage === WorkflowStage.ASSESS_VERIFY && previousStage === WorkflowStage.REGISTER) {
+          recordStage(WorkflowStage.REGISTER, new Date());
+        }
+        recordStage(activeStage, new Date());
+        claim.stage = nextStage;
       }
-      const alreadyRecorded = claim.stageHistory.some(
-        (entry: { stage: WorkflowStage }) => entry.stage === activeStage,
-      );
-      if (!alreadyRecorded) {
-        claim.stageHistory.push({
-          stage: activeStage,
-          completedAt: new Date(),
-        });
-      }
-      claim.stage = nextStage;
-    }
-    claim.statusNote = typeof note === "string" ? note.trim() : undefined;
-    await claim.save();
-    await recordAuditEvent(req.user!, claim._id, isClosing ? "CLAIM_SETTLED_CLOSED" : "STAGE_CHANGED", {
-      from: previousStage,
-      to: claim.stage,
-      note: claim.statusNote,
-      isClosed: claim.isClosed,
+      claim.statusNote = typeof note === "string" ? note.trim() : undefined;
+      const saved = await saveClaim(claim, client);
+      await recordAuditEvent(actor, saved._id, isClosing ? "CLAIM_SETTLED_CLOSED" : "STAGE_CHANGED", {
+        from: previousStage,
+        to: saved.stage,
+        note: saved.statusNote,
+        isClosed: saved.isClosed,
+      }, client);
+      return { status: 200, body: saved };
     });
-    res.json(claim);
+    res.status(result.status).json(result.body);
   } catch (error) {
     next(error);
   }
@@ -402,49 +394,54 @@ export async function uploadClaimDocument(req: Request, res: Response, next: Nex
   let attachedToClaim = false;
   try {
     const claimId = routeParam(req.params.id);
-    if (!Types.ObjectId.isValid(claimId)) {
+    if (!isId(claimId)) {
       if (req.file) await unlink(req.file.path);
       res.status(400).json({ message: "Invalid claim identifier" });
       return;
     }
-    if (!req.file) {
+    const file = req.file;
+    if (!file) {
       res.status(400).json({ message: "A document file is required" });
       return;
     }
 
     const parsedType = documentTypeSchema.safeParse(req.body?.docType);
     if (!parsedType.success) {
-      await unlink(req.file.path);
+      await unlink(file.path);
       res.status(400).json({ message: "A valid document type is required" });
       return;
     }
 
-    const claim = await ClaimCase.findOne({ _id: claimId, hospitalId: req.user!.hospitalId });
-    if (!claim) {
-      await unlink(req.file.path);
+    const uploadedDocument = await transaction(async (client) => {
+      const claim = await findTenantClaim(claimId, req.user!.hospitalId, { client, lock: true });
+      if (!claim) return null;
+      const document: ClaimDocumentRecord = {
+        _id: newId(),
+        fileName: file.filename,
+        originalName: path.basename(file.originalname).slice(0, 255),
+        mimeType: file.mimetype,
+        size: file.size,
+        docType: parsedType.data,
+        stage: claim.stage,
+        uploadedBy: req.user!.userId,
+        uploadedAt: new Date(),
+      };
+      claim.documents.push(document);
+      await saveClaim(claim, client);
+      await recordAuditEvent(req.user!, claim._id, "DOCUMENT_UPLOADED", {
+        documentId: document._id,
+        originalName: document.originalName,
+        docType: document.docType,
+        stage: document.stage,
+      }, client);
+      return document;
+    });
+    if (!uploadedDocument) {
+      await unlink(file.path);
       res.status(404).json({ message: "Claim not found" });
       return;
     }
-
-    claim.documents.push({
-      fileName: req.file.filename,
-      originalName: path.basename(req.file.originalname).slice(0, 255),
-      mimeType: req.file.mimetype,
-      size: req.file.size,
-      docType: parsedType.data,
-      stage: claim.stage,
-      uploadedBy: new Types.ObjectId(req.user!.userId),
-      uploadedAt: new Date(),
-    });
-    const uploadedDocument = claim.documents[claim.documents.length - 1];
-    await claim.save();
     attachedToClaim = true;
-    await recordAuditEvent(req.user!, claim._id, "DOCUMENT_UPLOADED", {
-      documentId: uploadedDocument._id.toString(),
-      originalName: uploadedDocument.originalName,
-      docType: uploadedDocument.docType,
-      stage: uploadedDocument.stage,
-    });
     res.status(201).json(uploadedDocument);
   } catch (error) {
     if (req.file && !attachedToClaim) {
@@ -460,31 +457,31 @@ export async function deleteClaimDocument(req: Request, res: Response, next: Nex
   try {
     const claimId = routeParam(req.params.id);
     const documentId = routeParam(req.params.docId);
-    if (!Types.ObjectId.isValid(claimId) || !Types.ObjectId.isValid(documentId)) {
+    if (!isId(claimId) || !isId(documentId)) {
       res.status(400).json({ message: "Invalid claim or document identifier" });
       return;
     }
-    const claim = await ClaimCase.findOne({ _id: claimId, hospitalId: req.user!.hospitalId });
-    if (!claim) {
-      res.status(404).json({ message: "Claim not found" });
-      return;
-    }
-    const document = claim.documents.id(documentId);
-    if (!document) {
-      res.status(404).json({ message: "Document not found" });
-      return;
-    }
+    const missing = await transaction(async (client) => {
+      const claim = await findTenantClaim(claimId, req.user!.hospitalId, { client, lock: true });
+      if (!claim) return "Claim not found";
+      const document = claim.documents.find((item) => item._id === documentId);
+      if (!document) return "Document not found";
 
-    const details = {
-      documentId: document._id.toString(),
-      originalName: document.originalName,
-      docType: document.docType,
-      stage: document.stage,
-    };
-    await removeUpload(document.fileName);
-    claim.documents.pull(document._id);
-    await claim.save();
-    await recordAuditEvent(req.user!, claim._id, "DOCUMENT_DELETED", details);
+      await removeUpload(document.fileName);
+      claim.documents = claim.documents.filter((item) => item._id !== documentId);
+      await saveClaim(claim, client);
+      await recordAuditEvent(req.user!, claim._id, "DOCUMENT_DELETED", {
+        documentId: document._id,
+        originalName: document.originalName,
+        docType: document.docType,
+        stage: document.stage,
+      }, client);
+      return null;
+    });
+    if (missing) {
+      res.status(404).json({ message: missing });
+      return;
+    }
     res.status(204).end();
   } catch (error) {
     next(error);
@@ -495,19 +492,16 @@ export async function downloadClaimDocument(req: Request, res: Response, next: N
   try {
     const claimId = routeParam(req.params.id);
     const documentId = routeParam(req.params.docId);
-    if (!Types.ObjectId.isValid(claimId) || !Types.ObjectId.isValid(documentId)) {
+    if (!isId(claimId) || !isId(documentId)) {
       res.status(400).json({ message: "Invalid claim or document identifier" });
       return;
     }
-    const claim = await ClaimCase.findOne({
-      _id: claimId,
-      hospitalId: req.user!.hospitalId,
-    }).select("documents");
+    const claim = await findTenantClaim(claimId, req.user!.hospitalId);
     if (!claim) {
       res.status(404).json({ message: "Claim not found" });
       return;
     }
-    const document = claim.documents.id(documentId);
+    const document = claim.documents.find((item) => item._id === documentId);
     if (!document) {
       res.status(404).json({ message: "Document not found" });
       return;
@@ -530,56 +524,8 @@ export async function downloadClaimDocument(req: Request, res: Response, next: N
 
 export async function stageCounts(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const counts = await ClaimCase.aggregate([
-      { $match: { hospitalId: new Types.ObjectId(req.user!.hospitalId) } },
-      {
-        $addFields: {
-          effectiveStage: {
-            $cond: [
-              { $eq: ["$stage", WorkflowStage.REGISTER] },
-              WorkflowStage.ASSESS_VERIFY,
-              { $cond: [{ $eq: ["$stage", "CLOSED"] }, WorkflowStage.SETTLE_CLOSE, "$stage"] },
-            ],
-          },
-        },
-      },
-      {
-        $group: {
-          _id: "$effectiveStage",
-          count: { $sum: 1 },
-          closedCount: {
-            $sum: {
-              $cond: [
-                {
-                  $or: [
-                    { $eq: ["$isClosed", true] },
-                    { $eq: ["$stage", WorkflowStage.SETTLE_CLOSE] },
-                    { $eq: ["$stage", "CLOSED"] },
-                  ],
-                },
-                1,
-                0,
-              ],
-            },
-          },
-        },
-      },
-    ]);
-
-    const linkedClaims = await ClaimCase.find({ hospitalId: req.user!.hospitalId })
-      .select("patientRecordId patient.patientId")
-      .lean();
-    const linkedRecordIds = linkedClaims
-      .map((claim) => claim.patientRecordId?.toString())
-      .filter((id): id is string => Boolean(id));
-    const linkedUhids = linkedClaims
-      .map((claim) => claim.patient?.patientId)
-      .filter((id): id is string => Boolean(id));
-    const awaitingCount = await Patient.countDocuments({
-      hospitalId: req.user!.hospitalId,
-      _id: { $nin: linkedRecordIds },
-      uhid: { $nin: linkedUhids },
-    });
+    const counts = await countClaimsByStage(req.user!.hospitalId);
+    const awaitingCount = (await listUnclaimedPatients(req.user!.hospitalId, false)).length;
     const registerCount = counts.find((item) => item._id === WorkflowStage.REGISTER);
     if (registerCount) registerCount.count = 0;
     if (awaitingCount > 0) counts.push({ _id: WorkflowStage.REGISTER, count: awaitingCount, closedCount: 0 });

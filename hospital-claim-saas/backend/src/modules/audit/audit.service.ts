@@ -1,18 +1,13 @@
-import { AuditLog } from "../../models/AuditLog.model";
+import type { Queryable } from "../../config/db";
 import type { AuthenticatedUser } from "../../middleware/auth.middleware";
-import type { Types } from "mongoose";
+import { insertAuditLog } from "../../repositories/audit.repository";
 
 export async function recordAuditEvent(
   actor: AuthenticatedUser,
-  caseId: Types.ObjectId,
+  caseId: string,
   action: string,
   details?: Record<string, unknown>,
+  client?: Queryable,
 ): Promise<void> {
-  await AuditLog.create({
-    hospitalId: actor.hospitalId,
-    caseId,
-    actorId: actor.userId,
-    action,
-    details,
-  });
+  await insertAuditLog({ hospitalId: actor.hospitalId, caseId, actorId: actor.userId, action, details }, client);
 }

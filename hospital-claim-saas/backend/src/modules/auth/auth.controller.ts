@@ -2,9 +2,10 @@ import type { Request, Response, NextFunction } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
-import { Hospital } from "../../models/Hospital.model";
-import { User } from "../../models/User.model";
 import { env } from "../../config/env";
+import { findActiveHospitalId } from "../../repositories/hospital.repository";
+import { isUniqueViolation } from "../../repositories/shared";
+import { createPendingUser, findUserByEmail, listTenantUsers, userEmailExists } from "../../repositories/user.repository";
 import { UserRole } from "../../types/workflow.types";
 
 const registerSchema = z.object({
@@ -23,41 +24,32 @@ export async function register(req: Request, res: Response, next: NextFunction):
       return;
     }
 
-    const hospital = await Hospital.findOne({ code: "CITYCARE", isActive: true }).select("_id");
-    if (!hospital) {
+    const hospitalId = await findActiveHospitalId("CITYCARE");
+    if (!hospitalId) {
       res.status(503).json({ message: "Account registration is unavailable because no active hospital tenant is configured." });
       return;
     }
 
     const email = parsedBody.data.email.toLowerCase();
-    const existingUser = await User.exists({ hospitalId: hospital._id, email });
-    if (existingUser) {
+    if (await userEmailExists(hospitalId, email)) {
       res.status(409).json({ message: "An account with this email already exists." });
       return;
     }
 
-    const passwordHash = await bcrypt.hash(parsedBody.data.password, 12);
-    await User.create({
-      hospitalId: hospital._id,
+    await createPendingUser({
+      hospitalId,
       name: parsedBody.data.fullName,
       email,
-      passwordHash,
+      passwordHash: await bcrypt.hash(parsedBody.data.password, 12),
       role: parsedBody.data.role,
       department: parsedBody.data.department,
-      status: "PENDING_APPROVAL",
-      isActive: false,
     });
 
     res.status(201).json({
       message: "Account created. An administrator must activate your account before you can sign in.",
     });
   } catch (error) {
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === 11000
-    ) {
+    if (isUniqueViolation(error)) {
       res.status(409).json({ message: "An account with this email already exists." });
       return;
     }
@@ -67,17 +59,13 @@ export async function register(req: Request, res: Response, next: NextFunction):
 
 export async function registrationDepartments(_req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const hospital = await Hospital.findOne({ code: "CITYCARE", isActive: true }).select("_id");
-    if (!hospital) {
+    const hospitalId = await findActiveHospitalId("CITYCARE");
+    if (!hospitalId) {
       res.status(503).json({ message: "Account registration is unavailable because no active hospital tenant is configured." });
       return;
     }
 
-    const users = await User.find({
-      hospitalId: hospital._id,
-      isActive: true,
-      $or: [{ status: "ACTIVE" }, { status: { $exists: false } }],
-    }).select("role department").lean();
+    const users = await listTenantUsers(hospitalId, true);
     const departments: Record<UserRole, string[]> = {
       [UserRole.ADMIN]: [],
       [UserRole.FRONT_DESK]: [],
@@ -86,8 +74,8 @@ export async function registrationDepartments(_req: Request, res: Response, next
     };
     for (const user of users) {
       const department = user.department?.trim();
-      if (department && !departments[user.role as UserRole].some((item) => item.toLowerCase() === department.toLowerCase())) {
-        departments[user.role as UserRole].push(department);
+      if (department && !departments[user.role].some((item) => item.toLowerCase() === department.toLowerCase())) {
+        departments[user.role].push(department);
       }
     }
     res.json(departments);
@@ -105,7 +93,7 @@ export async function login(req: Request, res: Response, next: NextFunction): Pr
       return;
     }
 
-    const user = await User.findOne({ email }).select("+passwordHash");
+    const user = await findUserByEmail(email);
     if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
       res.status(401).json({ message: "Invalid email or password" });
       return;
@@ -119,8 +107,8 @@ export async function login(req: Request, res: Response, next: NextFunction): Pr
       return;
     }
 
-    const userId = user._id.toString();
-    const hospitalId = user.hospitalId.toString();
+    const userId = user._id;
+    const hospitalId = user.hospitalId;
     const token = jwt.sign(
       { userId, hospitalId, role: user.role, name: user.name, email: user.email },
       env.JWT_SECRET,

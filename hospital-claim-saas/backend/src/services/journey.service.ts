@@ -1,7 +1,6 @@
-import { Types } from "mongoose";
-import { ChatMessage } from "../models/ChatMessage.model";
-import { ClaimCase } from "../models/ClaimCase.model";
-import { Patient } from "../models/Patient.model";
+import { countUnreadByCase } from "../repositories/chat.repository";
+import { listClaimsByStatus, type ClaimRecord } from "../repositories/claim.repository";
+import { listUnclaimedPatients } from "../repositories/patient.repository";
 import type { AuthenticatedUser } from "../middleware/auth.middleware";
 import { UserRole, WorkflowStage, WORKFLOW_STAGES } from "../types/workflow.types";
 
@@ -16,50 +15,7 @@ interface JourneyStep {
   group: "SETTLEMENT" | null;
 }
 
-interface JourneyClaimSource {
-  _id: Types.ObjectId;
-  patient: {
-    name: string;
-    patientId?: string;
-  };
-  encounter: {
-    admissionDate: Date;
-    diagnosis?: string;
-    estimatedAmount?: number;
-    wardDepartment?: string;
-  };
-  policy: {
-    insurer?: string;
-    tpa?: string;
-    policyNumber?: string;
-  };
-  stage: WorkflowStage;
-  stageData?: {
-    assessVerify?: { diagnosis?: string; treatmentPlan?: string };
-    preAuthorize?: { diagnosis?: string; preAuthStatus?: string; preAuthRefNumber?: string };
-    treatMonitor?: { diagnosis?: string; clinicalNotes?: string };
-    discharge?: { diagnosis?: string; dischargeSummary?: string; finalBillAmount?: number };
-    submitClaim?: { claimedAmount?: number; claimSubmissionRef?: string; insurerQueryNote?: string };
-    settleClose?: { settledAmount?: number; settlementRef?: string };
-  };
-  isClosed?: boolean;
-  closedAt?: Date;
-  stageHistory?: Array<{ stage: WorkflowStage; completedAt: Date }>;
-  documents?: Array<{ docType: string }>;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-interface RegisteredPatientJourneySource {
-  _id: Types.ObjectId;
-  uhid: string;
-  fullName: string;
-  dateOfBirth?: Date;
-  age?: number;
-  gender?: string;
-  address?: string;
-  createdAt: Date;
-}
+type JourneyClaimSource = ClaimRecord;
 
 const actionTabs: Record<WorkflowStage, string> = {
   [WorkflowStage.REGISTER]: "registration",
@@ -261,71 +217,11 @@ export async function getPatientClaimJourneys(
   user: AuthenticatedUser,
   status: JourneyViewStatus = "active",
 ) {
-  const userId = new Types.ObjectId(user.userId);
-  const hospitalId = new Types.ObjectId(user.hospitalId);
-  const completedQuery = {
-    $or: [
-      { isClosed: true },
-      { stage: WorkflowStage.SETTLE_CLOSE },
-      { stage: "CLOSED" },
-    ],
-  };
-  const activeQuery = {
-    isClosed: { $ne: true },
-    stage: { $nin: [WorkflowStage.SETTLE_CLOSE, "CLOSED"] },
-  };
-  const claimsQuery = status === "completed"
-    ? { hospitalId, ...completedQuery }
-    : { hospitalId, ...activeQuery };
-
-  const claimsQueryBuilder = ClaimCase.find(claimsQuery)
-    .select("patient encounter policy stage stageData isClosed documents createdAt updatedAt closedAt")
-    .sort(status === "completed" ? { closedAt: -1, updatedAt: -1 } : { updatedAt: -1 })
-    .lean<JourneyClaimSource[]>();
-  const linkedPatientClaimsQuery = status === "active"
-    ? ClaimCase.find({
-      hospitalId,
-      isClosed: { $ne: true },
-      stage: { $nin: [WorkflowStage.SETTLE_CLOSE, "CLOSED"] },
-    }).select("patientRecordId patient.patientId").lean()
-    : Promise.resolve([]);
-  const [claims, linkedPatientClaims] = await Promise.all([
-    claimsQueryBuilder.exec(),
-    linkedPatientClaimsQuery,
+  const [claims, unclaimedPatients] = await Promise.all([
+    listClaimsByStatus(user.hospitalId, status === "completed"),
+    status === "active" ? listUnclaimedPatients(user.hospitalId, true) : Promise.resolve([]),
   ]);
-  const linkedPatientRecordIds = linkedPatientClaims
-    .map((claim) => claim.patientRecordId?.toString())
-    .filter((id): id is string => Boolean(id));
-  const linkedPatientUhids = linkedPatientClaims
-    .map((claim) => claim.patient?.patientId)
-    .filter((id): id is string => Boolean(id));
-  const unclaimedPatients = status === "active"
-    ? await Patient.find({
-      hospitalId,
-      _id: { $nin: linkedPatientRecordIds },
-      uhid: { $nin: linkedPatientUhids },
-    })
-      .select("uhid fullName dateOfBirth age gender address createdAt")
-      .sort({ updatedAt: -1 })
-      .lean<RegisteredPatientJourneySource[]>()
-      .exec()
-    : [];
-
-  const claimIds = claims.map((claim) => claim._id);
-  const unreadByClaim = claimIds.length > 0
-    ? await ChatMessage.aggregate<{ _id: Types.ObjectId; count: number }>([
-      {
-        $match: {
-          hospitalId,
-          caseId: { $in: claimIds },
-          senderId: { $ne: userId },
-          readReceipts: { $ne: userId },
-        },
-      },
-      { $group: { _id: "$caseId", count: { $sum: 1 } } },
-    ])
-    : [];
-  const unreadCounts = new Map(unreadByClaim.map(({ _id, count }) => [_id.toString(), count]));
+  const unreadCounts = await countUnreadByCase(user.hospitalId, claims.map((claim) => claim._id), user.userId);
 
   const claimJourneys = claims.map((claim) => {
     const effectiveStage = claim.stage === WorkflowStage.REGISTER
@@ -342,10 +238,10 @@ export async function getPatientClaimJourneys(
         .map((value) => [value.toLocaleLowerCase(), value]),
     ).values()].join(" · ");
     const createdYear = new Date(claim.createdAt).getFullYear();
-    const claimNumber = `CLM-${createdYear}-${claim._id.toString().slice(-6).toUpperCase()}`;
+    const claimNumber = `CLM-${createdYear}-${claim._id.slice(-6).toUpperCase()}`;
 
     return {
-      claimId: claim._id.toString(),
+      claimId: claim._id,
       claimNumber,
       stage: effectiveStage,
       patientName: claim.patient.name,
@@ -359,7 +255,7 @@ export async function getPatientClaimJourneys(
         claim.encounter.diagnosis ??
         "Diagnosis pending",
       ward: claim.encounter.wardDepartment ?? "",
-      unreadChatCount: unreadCounts.get(claim._id.toString()) ?? 0,
+      unreadChatCount: unreadCounts.get(claim._id) ?? 0,
       isMyTurn,
       statusLabel: isClosed
         ? "Claim closed"
@@ -367,7 +263,7 @@ export async function getPatientClaimJourneys(
           ? `Your Action Required — ${task}`
           : `${task} is pending at ${formatDepartment(ownerRole)}`,
       pendingDepartment: ownerRole,
-      actionUrl: `/claims/${claim._id.toString()}?tab=${actionTabs[effectiveStage] ?? "overview"}`,
+      actionUrl: `/claims/${claim._id}?tab=${actionTabs[effectiveStage] ?? "overview"}`,
       steps: toJourneySteps({ ...effectiveClaim, isClosed }, currentIndex),
       claimedAmount: claim.stageData?.submitClaim?.claimedAmount ??
         claim.stageData?.discharge?.finalBillAmount ??
@@ -382,7 +278,7 @@ export async function getPatientClaimJourneys(
   });
 
   const patientJourneys = unclaimedPatients.map((patient) => {
-    const patientId = patient._id.toString();
+    const patientId = patient._id;
     const canStartClaim = user.role === UserRole.TPA_DESK;
     return {
       claimId: `patient-${patientId}`,

@@ -3,9 +3,8 @@ type ApiRequest = Parameters<ExpressApp>[0];
 type ApiResponse = Parameters<ExpressApp>[1];
 
 export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
-  const mongoUri = process.env.MONGODB_URI ?? process.env.MONGO_URI;
-  if (!mongoUri?.trim()) {
-    res.status(503).json({ message: "MongoDB is not configured. Set MONGODB_URI in the Vercel environment." });
+  if (!process.env.DATABASE_URL?.trim()) {
+    res.status(503).json({ message: "The database is not configured. Set DATABASE_URL in the Vercel environment." });
     return;
   }
 
@@ -21,8 +20,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
   try {
     await database.connectDB();
   } catch (error) {
-    console.error("MongoDB connection failed", error);
-    res.status(503).json({ message: "MongoDB is unavailable. Check MONGODB_URI and Atlas network access." });
+    console.error("Postgres connection failed", error);
+    res.status(503).json({ message: "The database is unavailable. Check DATABASE_URL." });
     return;
   }
 
@@ -31,7 +30,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     await seedDemoUsersIfDatabaseEmpty();
   } catch (error) {
     console.error("Database initialization failed", error);
-    res.status(503).json({ message: "Database initialization failed. Check MongoDB availability and permissions." });
+    res.status(503).json({ message: "Database initialization failed. Check database availability and permissions." });
     return;
   }
 

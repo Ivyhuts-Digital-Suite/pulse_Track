@@ -1,8 +1,8 @@
 import type { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
-import { Types } from "mongoose";
 import { env } from "../config/env";
-import { User } from "../models/User.model";
+import { isId } from "../repositories/shared";
+import { findActiveSessionUser } from "../repositories/user.repository";
 import { UserRole } from "../types/workflow.types";
 
 export interface AuthenticatedUser {
@@ -44,10 +44,8 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   }
 
   if (
-    typeof payload.userId !== "string" ||
-    typeof payload.hospitalId !== "string" ||
-    !Types.ObjectId.isValid(payload.userId) ||
-    !Types.ObjectId.isValid(payload.hospitalId) ||
+    !isId(payload.userId) ||
+    !isId(payload.hospitalId) ||
     !Object.values(UserRole).includes(payload.role as UserRole) ||
     typeof payload.name !== "string" ||
     typeof payload.email !== "string"
@@ -57,21 +55,16 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   }
 
   try {
-    const user = await User.findOne({
-      _id: payload.userId,
-      hospitalId: payload.hospitalId,
-      isActive: { $ne: false },
-      $or: [{ status: "ACTIVE" }, { status: { $exists: false } }],
-    }).select("_id hospitalId role name email").lean();
+    const user = await findActiveSessionUser(payload.userId, payload.hospitalId);
     if (!user) {
       res.status(401).json({ message: "User session is no longer active. Please sign in again." });
       return;
     }
 
     req.user = {
-      userId: user._id.toString(),
-      hospitalId: user.hospitalId.toString(),
-      role: user.role as UserRole,
+      userId: user._id,
+      hospitalId: user.hospitalId,
+      role: user.role,
       name: user.name,
       email: user.email,
     };

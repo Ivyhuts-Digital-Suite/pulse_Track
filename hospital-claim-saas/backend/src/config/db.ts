@@ -1,27 +1,64 @@
-import mongoose from "mongoose";
+import { Pool, type PoolClient, type QueryResultRow } from "pg";
 import { env } from "./env";
+import { schemaSql } from "./schema";
 
-let connectionPromise: Promise<typeof mongoose> | null = null;
+export const pool = new Pool({
+  // pg already treats "require" as "verify-full"; being explicit avoids its deprecation warning.
+  connectionString: env.DATABASE_URL.replace("sslmode=require", "sslmode=verify-full"),
+  max: process.env.VERCEL ? 3 : 10,
+  connectionTimeoutMillis: 10000,
+  idleTimeoutMillis: 10000,
+});
 
-export async function connectDB(): Promise<typeof mongoose> {
-  if (mongoose.connection.readyState === 1) {
-    return mongoose;
+pool.on("error", (error) => console.error("Idle Postgres connection failed", error));
+
+export type Queryable = Pool | PoolClient;
+
+export async function query<Row extends QueryResultRow>(
+  text: string,
+  values: unknown[] = [],
+  client: Queryable = pool,
+): Promise<Row[]> {
+  return (await client.query<Row>(text, values)).rows;
+}
+
+export async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await work(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch((rollbackError: unknown) => {
+      console.error("Transaction rollback failed", rollbackError);
+    });
+    throw error;
+  } finally {
+    client.release();
   }
+}
 
+let connectionPromise: Promise<void> | null = null;
+
+export function connectDB(): Promise<void> {
   if (!connectionPromise) {
-    connectionPromise = mongoose.connect(env.MONGODB_URI, {
-      serverSelectionTimeoutMS: 5000,
-      connectTimeoutMS: 5000,
-    }).then((connection) => {
-      console.info("Connected to MongoDB");
-      return connection;
+    connectionPromise = transaction(async (client) => {
+      // Serialises concurrent cold starts while the tables are being created.
+      await client.query("SELECT pg_advisory_xact_lock(727274)");
+      await client.query(schemaSql);
+    }).then(() => {
+      console.info("Connected to Postgres");
     }).catch((error: unknown) => {
       connectionPromise = null;
       throw error;
     });
   }
-
   return connectionPromise;
 }
 
 export const connectToDatabase = connectDB;
+
+export function disconnectDB(): Promise<void> {
+  return pool.end();
+}

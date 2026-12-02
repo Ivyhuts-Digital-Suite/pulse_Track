@@ -1,23 +1,16 @@
-import mongoose from "mongoose";
-import { connectToDatabase } from "./config/db";
-import { AuditLog } from "./models/AuditLog.model";
-import { ClaimCase } from "./models/ClaimCase.model";
-import { ChatMessage } from "./models/ChatMessage.model";
-import { Patient } from "./models/Patient.model";
+import { connectToDatabase, disconnectDB, query, transaction } from "./config/db";
 import { demoPassword, demoUsers, seedDemoTenantAndUsers } from "./services/demoSeed.service";
 
 async function seed(): Promise<void> {
   try {
     await connectToDatabase();
-    const hospital = await seedDemoTenantAndUsers();
+    const hospitalId = await seedDemoTenantAndUsers();
 
-    const tenantFilter = { hospitalId: hospital._id };
-    await Promise.all([
-      ClaimCase.deleteMany(tenantFilter),
-      Patient.deleteMany(tenantFilter),
-      AuditLog.deleteMany(tenantFilter),
-      ChatMessage.deleteMany(tenantFilter),
-    ]);
+    await transaction(async (client) => {
+      for (const table of ["chat_messages", "audit_logs", "claim_cases", "patients"]) {
+        await query(`DELETE FROM ${table} WHERE hospital_id = $1`, [hospitalId], client);
+      }
+    });
 
     console.info("Demo database seed complete. Reset the City Care tenant's patients, claims (including embedded documents), audit logs, and messages; preserved the tenant and demo accounts.");
     console.info(`Hospital: City Care Hospital (CITYCARE)`);
@@ -26,7 +19,7 @@ async function seed(): Promise<void> {
       console.info(`  ${role.padEnd(12)} ${email}`);
     }
   } finally {
-    await mongoose.disconnect();
+    await disconnectDB();
   }
 }
 

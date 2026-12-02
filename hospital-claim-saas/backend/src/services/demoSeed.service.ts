@@ -1,7 +1,6 @@
 import bcrypt from "bcryptjs";
-import type { HydratedDocument } from "mongoose";
-import { Hospital, type HospitalDocument } from "../models/Hospital.model";
-import { User } from "../models/User.model";
+import { query } from "../config/db";
+import { newId } from "../repositories/shared";
 import { UserRole } from "../types/workflow.types";
 
 export const demoPassword = "Password@123";
@@ -24,44 +23,25 @@ export function seedDemoUsersIfDatabaseEmpty(): Promise<void> {
   return demoSeedPromise;
 }
 
-export async function seedDemoTenantAndUsers(): Promise<HydratedDocument<HospitalDocument>> {
-  const hospital = await ensureDemoHospital();
+export async function seedDemoTenantAndUsers(): Promise<string> {
+  const hospitalId = await ensureDemoHospital();
   const passwordHash = await bcrypt.hash(demoPassword, 12);
 
-  await Promise.all(demoUsers.map(async (demoUser) => {
-    const filter = { hospitalId: hospital._id, email: demoUser.email };
-    try {
-      await User.updateOne(
-        filter,
-        {
-          $setOnInsert: {
-            name: demoUser.name,
-            email: demoUser.email,
-            role: demoUser.role,
-            hospitalId: hospital._id,
-            passwordHash,
-          },
-          $set: { department: demoUser.department, status: "ACTIVE", isActive: true },
-        },
-        { upsert: true, setDefaultsOnInsert: true },
-      );
-    } catch (error) {
-      if (!isDuplicateKeyError(error) || !(await User.exists(filter))) {
-        throw error;
-      }
-    }
-  }));
+  for (const demoUser of demoUsers) {
+    await query(
+      `INSERT INTO users (id, hospital_id, name, email, password_hash, role, department)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (hospital_id, email)
+       DO UPDATE SET department = EXCLUDED.department, status = 'ACTIVE', is_active = true, updated_at = now()`,
+      [newId(), hospitalId, demoUser.name, demoUser.email, passwordHash, demoUser.role, demoUser.department],
+    );
+  }
 
-  return hospital;
+  return hospitalId;
 }
 
 async function seedIfDatabaseEmpty(): Promise<void> {
-  if (await User.countDocuments({}) > 0) {
-    return;
-  }
-
-  await Promise.all([Hospital.init(), User.init()]);
-  if (await User.countDocuments({}) > 0) {
+  if ((await query("SELECT 1 FROM users LIMIT 1")).length > 0) {
     return;
   }
 
@@ -69,36 +49,12 @@ async function seedIfDatabaseEmpty(): Promise<void> {
   console.info("Demo tenant and users seeded into the empty database");
 }
 
-async function ensureDemoHospital() {
-  const filter = { code: "CITYCARE" };
-  try {
-    const hospital = await Hospital.findOneAndUpdate(
-      filter,
-      {
-        $setOnInsert: {
-          name: "City Care Hospital",
-          code: "CITYCARE",
-          email: "admin@hospital.com",
-          isActive: true,
-        },
-      },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
-    );
-    if (!hospital) {
-      throw new Error("Unable to create the demo hospital tenant");
-    }
-    return hospital;
-  } catch (error) {
-    if (isDuplicateKeyError(error)) {
-      const hospital = await Hospital.findOne(filter);
-      if (hospital) {
-        return hospital;
-      }
-    }
-    throw error;
-  }
-}
-
-function isDuplicateKeyError(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === 11000;
+async function ensureDemoHospital(): Promise<string> {
+  const [hospital] = await query<{ id: string }>(
+    `INSERT INTO hospitals (id, name, code, email) VALUES ($1, 'City Care Hospital', 'CITYCARE', 'admin@hospital.com')
+     ON CONFLICT (code) DO UPDATE SET code = EXCLUDED.code
+     RETURNING id`,
+    [newId()],
+  );
+  return hospital.id;
 }
