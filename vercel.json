@@ -1,5 +1,6 @@
 {
   "version": 2,
+  "installCommand": "npm install --prefix hospital-claim-saas/backend && npm install --prefix hospital-claim-saas/frontend",
   "buildCommand": "npm run build",
   "outputDirectory": "hospital-claim-saas/frontend/dist",
   "rewrites": [
