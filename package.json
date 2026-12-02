@@ -1,0 +1,9 @@
+{
+  "name": "p-pulse-track-root",
+  "private": true,
+  "scripts": {
+    "dev": "npm run dev --prefix hospital-claim-saas",
+    "seed": "npm run seed --prefix hospital-claim-saas",
+    "build": "npm run build --prefix hospital-claim-saas"
+  }
+}
