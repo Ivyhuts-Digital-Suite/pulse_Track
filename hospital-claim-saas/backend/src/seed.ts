@@ -1,55 +1,15 @@
-import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import { connectToDatabase } from "./config/db";
-import { Hospital } from "./models/Hospital.model";
-import { User } from "./models/User.model";
 import { AuditLog } from "./models/AuditLog.model";
 import { ClaimCase } from "./models/ClaimCase.model";
 import { ChatMessage } from "./models/ChatMessage.model";
 import { Patient } from "./models/Patient.model";
-import { UserRole } from "./types/workflow.types";
-
-const demoPassword = "Password@123";
-const demoUsers = [
-  { name: "Hospital Admin", email: "admin@hospital.com", role: UserRole.ADMIN, department: "Administration" },
-  { name: "Front Desk User", email: "frontdesk@hospital.com", role: UserRole.FRONT_DESK, department: "Front Desk / Admissions" },
-  { name: "Clinical User", email: "clinical@hospital.com", role: UserRole.CLINICAL, department: "General Surgery" },
-  { name: "TPA Desk User", email: "tpa@hospital.com", role: UserRole.TPA_DESK, department: "TPA & Insurance Cell" },
-];
+import { demoPassword, demoUsers, seedDemoTenantAndUsers } from "./services/demoSeed.service";
 
 async function seed(): Promise<void> {
   try {
     await connectToDatabase();
-    const hospital = await Hospital.findOneAndUpdate(
-      { code: "CITYCARE" },
-      {
-        $setOnInsert: {
-          name: "City Care Hospital",
-          code: "CITYCARE",
-          email: "admin@hospital.com",
-          isActive: true,
-        },
-      },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
-    );
-    const passwordHash = await bcrypt.hash(demoPassword, 12);
-
-    for (const demoUser of demoUsers) {
-      await User.updateOne(
-        { hospitalId: hospital._id, email: demoUser.email },
-        {
-          $setOnInsert: {
-            name: demoUser.name,
-            email: demoUser.email,
-            role: demoUser.role,
-            hospitalId: hospital._id,
-            passwordHash,
-          },
-          $set: { department: demoUser.department, status: "ACTIVE", isActive: true },
-        },
-        { upsert: true, setDefaultsOnInsert: true },
-      );
-    }
+    const hospital = await seedDemoTenantAndUsers();
 
     const tenantFilter = { hospitalId: hospital._id };
     await Promise.all([

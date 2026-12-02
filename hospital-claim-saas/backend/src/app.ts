@@ -12,7 +12,7 @@ import { errorHandler } from "./middleware/error.middleware";
 import { env } from "./config/env";
 
 const app = express();
-app.use(cors({ origin: env.CLIENT_ORIGIN }));
+app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: "1mb" }));
 
 app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
