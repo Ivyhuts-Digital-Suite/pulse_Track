@@ -1,10 +1,14 @@
 import { randomUUID } from "crypto";
 import { mkdirSync } from "fs";
+import { tmpdir } from "os";
 import multer from "multer";
 import path from "path";
 
 export const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024;
-export const claimUploadsDirectory = path.resolve(__dirname, "../../uploads/claims");
+// Vercel functions can only write to the temp directory.
+export const claimUploadsDirectory = process.env.VERCEL
+  ? path.join(tmpdir(), "uploads", "claims")
+  : path.resolve(__dirname, "../../uploads/claims");
 
 const extensionByMimeType: Record<string, string> = {
   "application/pdf": ".pdf",
