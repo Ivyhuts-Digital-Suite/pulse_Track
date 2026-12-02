@@ -21,10 +21,20 @@ export function LoginPage() {
       await login(email, password);
       navigate("/", { replace: true });
     } catch (requestError) {
-      const message = axios.isAxiosError<{ message?: string }>(requestError)
-        ? requestError.response?.data.message
-        : undefined;
-      setError(message ?? "Sign in failed. Check your credentials and API connection.");
+      if (axios.isAxiosError<{ message?: string }>(requestError)) {
+        const message = requestError.response?.data.message;
+        if (message) {
+          setError(message);
+        } else if (requestError.response?.status === 404) {
+          setError("The sign-in API route was not found. Check the /api deployment routing.");
+        } else if (requestError.response) {
+          setError(`The sign-in service returned HTTP ${requestError.response.status}. Check the backend logs.`);
+        } else {
+          setError("Cannot reach the sign-in API. Check the backend service and /api routing.");
+        }
+      } else {
+        setError("Sign in failed. Please try again.");
+      }
     }
   }
 
