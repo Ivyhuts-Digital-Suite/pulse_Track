@@ -1,4 +1,4 @@
-import { query } from "../config/db";
+import { query, type Queryable } from "../config/db";
 import { compact, newId } from "./shared";
 
 export interface PatientRecord {
@@ -10,6 +10,7 @@ export interface PatientRecord {
   age?: number;
   gender?: string;
   address?: string;
+  email?: string;
   idVerificationReference: string;
   verificationMethod: "OCR" | "MANUAL";
   createdAt: Date;
@@ -17,7 +18,7 @@ export interface PatientRecord {
 }
 
 const columns = `p.id AS "_id", p.hospital_id AS "hospitalId", p.uhid, p.full_name AS "fullName",
-  p.date_of_birth AS "dateOfBirth", p.age, p.gender, p.address,
+  p.date_of_birth AS "dateOfBirth", p.age, p.gender, p.address, p.email,
   p.id_verification_reference AS "idVerificationReference", p.verification_method AS "verificationMethod",
   p.created_at AS "createdAt", p.updated_at AS "updatedAt"`;
 
@@ -43,31 +44,23 @@ export async function patientUhidExists(hospitalId: string, uhid: string): Promi
 }
 
 export async function insertPatient(
-  patient: Pick<PatientRecord, "hospitalId" | "uhid" | "fullName" | "dateOfBirth" | "age" | "gender" | "address" | "verificationMethod">,
+  patient: Pick<PatientRecord, "hospitalId" | "uhid" | "fullName" | "dateOfBirth" | "age" | "gender" | "address" | "email" | "verificationMethod">,
 ): Promise<PatientRecord> {
   const [row] = await query<PatientRecord>(
-    `INSERT INTO patients AS p (id, hospital_id, uhid, full_name, date_of_birth, age, gender, address, verification_method)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${columns}`,
+    `INSERT INTO patients AS p (id, hospital_id, uhid, full_name, date_of_birth, age, gender, address, email, verification_method)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ${columns}`,
     [
       newId(), patient.hospitalId, patient.uhid, patient.fullName, patient.dateOfBirth ?? null,
-      patient.age ?? null, patient.gender ?? null, patient.address ?? null, patient.verificationMethod,
+      patient.age ?? null, patient.gender ?? null, patient.address ?? null, patient.email ?? null, patient.verificationMethod,
     ],
   );
   return compact(row);
 }
 
-/** Registered patients without a claim. With openClaimsOnly, closed claims do not count. */
-export async function listUnclaimedPatients(hospitalId: string, openClaimsOnly: boolean): Promise<PatientRecord[]> {
-  const rows = await query<PatientRecord>(
-    `SELECT ${columns} FROM patients p
-     WHERE p.hospital_id = $1 AND NOT EXISTS (
-       SELECT 1 FROM claim_cases c
-       WHERE c.hospital_id = p.hospital_id
-         AND (c.patient_record_id = p.id OR c.patient->>'patientId' = p.uhid)
-         ${openClaimsOnly ? "AND NOT c.is_closed AND c.stage <> 'CLOSED'" : ""}
-     )
-     ORDER BY p.updated_at DESC`,
-    [hospitalId],
+export async function setPatientEmail(id: string, hospitalId: string, email: string, client?: Queryable): Promise<void> {
+  await query(
+    "UPDATE patients SET email = $3, updated_at = now() WHERE id = $1 AND hospital_id = $2",
+    [id, hospitalId, email || null],
+    client,
   );
-  return rows.map(compact);
 }

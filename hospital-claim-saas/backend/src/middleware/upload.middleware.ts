@@ -1,4 +1,3 @@
-import { randomUUID } from "crypto";
 import multer from "multer";
 import path from "path";
 
@@ -22,11 +21,7 @@ export class UnsupportedDocumentTypeError extends Error {
   }
 }
 
-export function storedFileName(mimeType: string): string {
-  return `${randomUUID()}${extensionByMimeType[mimeType]}`;
-}
-
-export const uploadClaimDocument = multer({
+export const uploadDocument = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_DOCUMENT_SIZE, files: 1 },
   fileFilter: (_req, file, callback) => {

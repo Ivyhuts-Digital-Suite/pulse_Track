@@ -102,4 +102,82 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   created_at   timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS audit_logs_case_idx ON audit_logs (hospital_id, case_id, created_at DESC);
+
+ALTER TABLE patients ADD COLUMN IF NOT EXISTS email text;
+
+-- One six-stage journey per claim, plus one per registered patient who has no claim yet.
+CREATE TABLE IF NOT EXISTS journeys (
+  id           text PRIMARY KEY,
+  hospital_id  text NOT NULL REFERENCES hospitals(id),
+  patient_id   text,
+  claim_id     text UNIQUE REFERENCES claim_cases(id) ON DELETE CASCADE,
+  tag          text NOT NULL UNIQUE,
+  data         jsonb NOT NULL DEFAULT '{}',
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  updated_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS journeys_open_patient_idx ON journeys (hospital_id, patient_id) WHERE claim_id IS NULL;
+CREATE INDEX IF NOT EXISTS journeys_tenant_idx ON journeys (hospital_id, updated_at DESC);
+
+-- Removed files are only marked, so that nothing received is ever lost.
+CREATE TABLE IF NOT EXISTS journey_files (
+  id                 text PRIMARY KEY,
+  journey_id         text NOT NULL REFERENCES journeys(id) ON DELETE CASCADE,
+  stage              integer NOT NULL CHECK (stage BETWEEN 1 AND 6),
+  kind               text NOT NULL,
+  original_name      text NOT NULL,
+  mime_type          text NOT NULL,
+  size               integer NOT NULL,
+  content            bytea,
+  source             text NOT NULL CHECK (source IN ('OPERATOR', 'EMAIL')),
+  email_message_id   text,
+  claim_document_id  text,
+  fields             jsonb NOT NULL DEFAULT '{}',
+  raw_text           text NOT NULL DEFAULT '',
+  verified           boolean NOT NULL DEFAULT false,
+  uploaded_by        text,
+  uploaded_at        timestamptz NOT NULL DEFAULT now(),
+  removed_at         timestamptz
+);
+CREATE INDEX IF NOT EXISTS journey_files_journey_idx ON journey_files (journey_id, stage, uploaded_at);
+CREATE UNIQUE INDEX IF NOT EXISTS journey_files_claim_document_idx ON journey_files (journey_id, claim_document_id);
+
+CREATE TABLE IF NOT EXISTS email_messages (
+  id                 text PRIMARY KEY,
+  hospital_id        text NOT NULL REFERENCES hospitals(id),
+  gmail_id           text NOT NULL,
+  thread_id          text NOT NULL,
+  rfc_message_id     text,
+  direction          text NOT NULL CHECK (direction IN ('INBOUND', 'OUTBOUND')),
+  sender_type        text NOT NULL CHECK (sender_type IN ('PATIENT', 'HOSPITAL', 'INSURER', 'UNKNOWN')),
+  journey_id         text REFERENCES journeys(id) ON DELETE CASCADE,
+  stage              integer,
+  from_address       text NOT NULL,
+  to_address         text NOT NULL,
+  subject            text NOT NULL DEFAULT '',
+  body               text NOT NULL DEFAULT '',
+  suggestion         text,
+  attachments        jsonb NOT NULL DEFAULT '[]',
+  sent_at            timestamptz NOT NULL,
+  dismissed          boolean NOT NULL DEFAULT false,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (hospital_id, gmail_id)
+);
+CREATE INDEX IF NOT EXISTS email_messages_journey_idx ON email_messages (journey_id, sent_at);
+
+CREATE TABLE IF NOT EXISTS email_contacts (
+  id           text PRIMARY KEY,
+  hospital_id  text NOT NULL REFERENCES hospitals(id),
+  kind         text NOT NULL CHECK (kind IN ('HOSPITAL', 'INSURER')),
+  name         text NOT NULL,
+  email        text NOT NULL,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (hospital_id, kind, email)
+);
+
+CREATE TABLE IF NOT EXISTS gmail_state (
+  hospital_id       text PRIMARY KEY REFERENCES hospitals(id),
+  last_synced_at    timestamptz,
+  watch_expires_at  timestamptz
+);
 `;

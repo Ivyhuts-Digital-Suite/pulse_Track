@@ -52,7 +52,7 @@ export interface ClaimRecord {
     treatMonitor?: { diagnosis?: string; clinicalNotes?: string; enhancementRequested?: boolean };
     discharge?: { diagnosis?: string; dischargeSummary?: string; finalBillAmount?: number; patientPayableShare?: number };
     submitClaim?: { claimedAmount?: number; claimSubmissionRef?: string; insurerQueryNote?: string };
-    settleClose?: { settledAmount?: number; settlementRef?: string };
+    settleClose?: { settledAmount?: number; deductions?: number; settlementRef?: string };
   };
   isClosed: boolean;
   closedAt?: Date;
@@ -78,16 +78,6 @@ export async function listTenantClaims(hospitalId: string): Promise<ClaimRecord[
   return rows.map(compact);
 }
 
-export async function listClaimsByStatus(hospitalId: string, completed: boolean): Promise<ClaimRecord[]> {
-  const rows = await query<ClaimRecord>(
-    `SELECT ${columns} FROM claim_cases
-     WHERE hospital_id = $1 AND ${completed ? completedCondition : `NOT ${completedCondition}`}
-     ORDER BY ${completed ? "closed_at DESC NULLS LAST, updated_at DESC" : "updated_at DESC"}`,
-    [hospitalId],
-  );
-  return rows.map(compact);
-}
-
 /** Pass lock inside a transaction to stop concurrent updates overwriting each other. */
 export async function findTenantClaim(
   id: string,
@@ -104,6 +94,7 @@ export async function findTenantClaim(
 
 export async function insertClaim(
   claim: Pick<ClaimRecord, "hospitalId" | "createdBy" | "patientRecordId" | "patient" | "encounter" | "policy" | "stage" | "stageHistory" | "stageData">,
+  client?: Queryable,
 ): Promise<ClaimRecord> {
   const [row] = await query<ClaimRecord>(
     `INSERT INTO claim_cases (id, hospital_id, created_by, patient_record_id, patient, encounter, policy, stage, stage_history, stage_data)
@@ -113,6 +104,7 @@ export async function insertClaim(
       JSON.stringify(claim.patient), JSON.stringify(claim.encounter), JSON.stringify(claim.policy),
       claim.stage, JSON.stringify(claim.stageHistory), JSON.stringify(claim.stageData),
     ],
+    client,
   );
   return compact(row);
 }
@@ -130,16 +122,4 @@ export async function saveClaim(claim: ClaimRecord, client: Queryable): Promise<
     client,
   );
   return compact(row);
-}
-
-export async function countClaimsByStage(
-  hospitalId: string,
-): Promise<Array<{ _id: string; count: number; closedCount: number }>> {
-  return query(
-    `SELECT CASE stage WHEN $2 THEN $3 WHEN 'CLOSED' THEN $4 ELSE stage END AS "_id",
-       count(*)::int AS "count",
-       (count(*) FILTER (WHERE ${completedCondition}))::int AS "closedCount"
-     FROM claim_cases WHERE hospital_id = $1 GROUP BY 1`,
-    [hospitalId, WorkflowStage.REGISTER, WorkflowStage.ASSESS_VERIFY, WorkflowStage.SETTLE_CLOSE],
-  );
 }

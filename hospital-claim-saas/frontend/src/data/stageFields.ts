@@ -1,5 +1,3 @@
-import type { ClaimDocument } from "../types";
-
 export type StepGroup = "eligibility" | "preauth" | "billing" | "settlement";
 
 export type FieldKind = "text" | "name" | "reference" | "amount" | "date" | "textarea" | "decision" | "id";
@@ -41,24 +39,4 @@ export const groupFields: Record<StepGroup, DetailField[]> = {
     { key: "settlementDate", label: "Settlement Date", kind: "date" },
     { key: "notes", label: "Deficiency / Clearance Notes", kind: "textarea" },
   ],
-};
-
-/** Detail set and default document type for each journey map step. */
-export const stepSettings: Record<string, { group: StepGroup; docType: ClaimDocument["docType"] }> = {
-  "tpa:eligibility": { group: "eligibility", docType: "POLICY_CARD" },
-  "tpa:preAuthRequest": { group: "preauth", docType: "CLINICAL_REPORT" },
-  "tpa:preAuthQuery": { group: "preauth", docType: "OTHER" },
-  "tpa:enhancementRequest": { group: "preauth", docType: "CLINICAL_REPORT" },
-  "tpa:dischargeRequest": { group: "billing", docType: "DISCHARGE_SUMMARY" },
-  "tpa:patientShare": { group: "billing", docType: "OTHER" },
-  "tpa:claimFile": { group: "billing", docType: "FINAL_BILL" },
-  "tpa:deficiencyReply": { group: "settlement", docType: "OTHER" },
-  "tpa:reconciliation": { group: "settlement", docType: "OTHER" },
-  "insurer:requestReview": { group: "preauth", docType: "OTHER" },
-  "insurer:preAuthDecision": { group: "preauth", docType: "PRE_AUTH_LETTER" },
-  "insurer:enhancementDecision": { group: "preauth", docType: "PRE_AUTH_LETTER" },
-  "insurer:finalApproval": { group: "billing", docType: "OTHER" },
-  "insurer:fileScrutiny": { group: "settlement", docType: "OTHER" },
-  "insurer:paymentClearance": { group: "settlement", docType: "OTHER" },
-  "insurer:payment": { group: "settlement", docType: "OTHER" },
 };

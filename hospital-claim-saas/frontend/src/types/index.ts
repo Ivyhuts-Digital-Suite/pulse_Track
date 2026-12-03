@@ -115,7 +115,6 @@ export interface ClaimDocument {
   mimeType: string;
   size: number;
   docType: "ID_PROOF" | "POLICY_CARD" | "CLINICAL_REPORT" | "PRE_AUTH_LETTER" | "DISCHARGE_SUMMARY" | "FINAL_BILL" | "OTHER";
-  journeyStep?: string;
   source?: "OPERATOR" | "EMAIL";
   stage: WorkflowStage;
   uploadedBy: string | { _id: string; name: string; role: UserRole };
@@ -128,72 +127,6 @@ export interface AuditEvent {
   action: string;
   details?: Record<string, unknown>;
   createdAt: string;
-}
-
-export interface PatientJourneyStep {
-  key: string;
-  label: string;
-  status: "completed" | "current" | "upcoming";
-  meta: string;
-  group: "SETTLEMENT" | null;
-}
-
-export interface StepDocument {
-  _id: string;
-  originalName: string;
-  journeyStep: string;
-}
-
-export type StepRecordStatus = "DONE" | "HOLD" | "DENIED" | "WAITING";
-
-export interface StepDetail {
-  canEdit: boolean;
-  documents: ClaimDocument[];
-  record: {
-    documentId: string | null;
-    fields: Record<string, string>;
-    rawText: string;
-    status: StepRecordStatus;
-    savedAt: string;
-  } | null;
-}
-
-export interface PatientClaimJourney {
-  claimId: string;
-  claimNumber: string;
-  stage: WorkflowStage;
-  isAwaitingClaim?: boolean;
-  holdState?: "NOT_ELIGIBLE" | "DENIED" | "AWAITING_INSURER" | null;
-  enhancementRequested?: boolean | null;
-  stepDocuments?: StepDocument[];
-  stepRecords?: Array<{ stepKey: string; status: StepRecordStatus }>;
-  patientShare?: number | null;
-  actionLabel?: string;
-  patientProfile?: {
-    patientId: string;
-    fullName: string;
-    uhid: string;
-    dateOfBirth?: string;
-    age?: number;
-    gender?: string;
-    address?: string;
-  };
-  patientName: string;
-  uhid: string;
-  insurerTpa: string;
-  tpaName?: string;
-  diagnosis: string;
-  ward?: string;
-  unreadChatCount: number;
-  isMyTurn: boolean;
-  statusLabel: string;
-  pendingDepartment: UserRole | null;
-  actionUrl: string;
-  steps: PatientJourneyStep[];
-  claimedAmount: number | null;
-  settledAmount: number | null;
-  utrReference: string | null;
-  closedAt: string | null;
 }
 
 export const workflowStages: WorkflowStage[] = [

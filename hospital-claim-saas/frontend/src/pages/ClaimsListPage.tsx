@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Check, Eye, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { axiosClient } from "../api/axiosClient";
 import { SmartCombobox } from "../components/SmartCombobox";
+import { JourneyPath } from "../components/journey/JourneyPath";
+import { StageDetailModal } from "../components/journey/StageDetailModal";
+import { useJourneys } from "../components/journey/useJourneys";
+import { formatAmount } from "../components/journey/ui";
 import { RegisterPatientModal } from "../components/patients/RegisterPatientModal";
 import { useAuth } from "../context/AuthContext";
 import type { StaffAccount } from "../data/demoStaff";
@@ -15,10 +19,11 @@ import {
   idProofTypes,
   uniqueOptions,
 } from "../data/claimOptions";
-import { workflowLabels, workflowStages, type ClaimCase, type PatientClaimJourney, type WorkflowStage } from "../types";
+import type { ClaimCase } from "../types";
+import { stageNumbers, stageShortTitles, type ClaimPrefill, type JourneySummary, type StageNumber } from "../types/journey";
 
-type StageFilter = "ALL" | WorkflowStage;
-const stageTabs: StageFilter[] = ["ALL", ...workflowStages];
+type StageFilter = "ALL" | StageNumber;
+const stageTabs: StageFilter[] = ["ALL", ...stageNumbers];
 const canCreateRoles = ["FRONT_DESK", "TPA_DESK", "ADMIN"];
 
 interface NewClaimForm {
@@ -36,6 +41,7 @@ interface NewClaimForm {
   tpa: string;
   diagnosis: string;
   estimatedAmount: string;
+  policyNumber: string;
 }
 
 interface RegisteredPatient {
@@ -65,20 +71,8 @@ const emptyForm: NewClaimForm = {
   tpa: "",
   diagnosis: "",
   estimatedAmount: "",
+  policyNumber: "",
 };
-
-function formatCurrency(amount: number | null): string {
-  if (amount === null) return "—";
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0,
-  }).format(amount);
-}
-
-function isCompletedClaim(claim: ClaimCase): boolean {
-  return claim.isClosed;
-}
 
 function formatPatientGender(gender?: string): string {
   if (gender === "MALE") return "Male";
@@ -87,50 +81,39 @@ function formatPatientGender(gender?: string): string {
   return "";
 }
 
-function CompletedJourneyModal({
-  journey,
-  onClose,
-}: {
-  journey: PatientClaimJourney;
-  onClose: () => void;
-}) {
+const linkClass = "inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-teal-600 bg-teal-50/40 px-3 py-1.5 text-xs font-medium text-teal-700 transition hover:bg-teal-600 hover:text-white";
+
+function JourneyRow({ journey, completed, onOpen }: { journey: JourneySummary; completed: boolean; onOpen: (stage: StageNumber) => void }) {
+  const claimLink = journey.claimId
+    ? <Link to={`/claims/${journey.claimId}`} className={linkClass}>{journey.claimNumber} <span aria-hidden="true">→</span></Link>
+    : <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800">{journey.claimNumber}</span>;
+  const patient = <><span className="block font-medium">{journey.patientName}</span><span className="text-xs text-slate-500">{journey.uhid || "UHID not recorded"}</span></>;
+  const path = <JourneyPath compact stages={journey.stages} currentStage={journey.currentStage} closed={journey.closed} onSelect={onOpen} />;
+
+  if (completed) {
+    return (
+      <tr className="hover:bg-slate-50">
+        <td className="px-4 py-4">{claimLink}</td>
+        <td className="px-4 py-4">{patient}</td>
+        <td className="px-4 py-4 text-slate-600">{journey.insurerTpa}</td>
+        <td className="whitespace-nowrap px-4 py-4 text-slate-600">{formatAmount(journey.claimedAmount)}</td>
+        <td className="whitespace-nowrap px-4 py-4 font-medium text-slate-800">{formatAmount(journey.settledAmount)}</td>
+        <td className="whitespace-nowrap px-4 py-4 text-slate-600">{formatAmount(journey.patientCollected)}</td>
+        <td className="px-4 py-4 text-slate-600"><span className="block text-xs">{journey.stages[5].label}</span><span className="text-xs text-slate-500">{journey.utrReference ?? "—"}</span></td>
+        <td className="whitespace-nowrap px-4 py-4 text-slate-600">{journey.closedAt ? new Date(journey.closedAt).toLocaleDateString() : "—"}</td>
+        <td className="px-4 py-4">{path}</td>
+      </tr>
+    );
+  }
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <section role="dialog" aria-modal="true" aria-labelledby="completed-journey-title" className="my-auto w-full max-w-5xl rounded-2xl bg-white shadow-xl">
-        <div className="flex items-start justify-between border-b border-slate-100 px-6 py-5">
-          <div>
-            <h2 id="completed-journey-title" className="text-lg font-semibold">Completed claim journey</h2>
-            <p className="mt-1 text-sm text-slate-500">{journey.claimNumber} · {journey.patientName} · {journey.uhid || "UHID not recorded"}</p>
-          </div>
-          <button type="button" aria-label="Close journey" onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={18} /></button>
-        </div>
-        <div className="p-6">
-          <p className="mb-4 text-sm text-slate-600">{journey.diagnosis} · {journey.insurerTpa}</p>
-          <div className="overflow-x-auto pb-3">
-            <ol aria-label={`Completed journey for ${journey.patientName}`} className="flex min-w-max items-start pt-1">
-              {journey.steps.map((step, index) => (
-                <li key={step.key} className="relative w-44 shrink-0 pr-6">
-                  {index < journey.steps.length - 1 && <span className="absolute left-7 top-3 h-0.5 w-[calc(100%-1rem)] bg-teal-500" aria-hidden="true" />}
-                  <span className="relative z-10 flex h-7 w-7 items-center justify-center rounded-full bg-teal-700 text-white ring-4 ring-white"><Check size={15} /></span>
-                  <p className="mt-3 text-xs font-semibold leading-4 text-slate-800">{step.label}</p>
-                  {step.meta && <p className="mt-1 max-w-40 whitespace-normal text-[11px] leading-4 text-slate-500">{step.meta}</p>}
-                </li>
-              ))}
-            </ol>
-          </div>
-          <div className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-4 text-sm sm:grid-cols-3">
-            <p><span className="text-slate-500">Claimed:</span> <strong>{formatCurrency(journey.claimedAmount)}</strong></p>
-            <p><span className="text-slate-500">Settled:</span> <strong>{formatCurrency(journey.settledAmount)}</strong></p>
-            <p><span className="text-slate-500">UTR:</span> <strong>{journey.utrReference ?? "—"}</strong></p>
-          </div>
-        </div>
-      </section>
-    </div>
+    <tr className="hover:bg-slate-50">
+      <td className="px-4 py-4">{patient}</td>
+      <td className="px-4 py-4">{claimLink}</td>
+      <td className="px-4 py-4 text-slate-600">{journey.insurerTpa}</td>
+      <td className="px-4 py-4"><span className="block text-xs font-semibold text-teal-800">{stageShortTitles[journey.currentStage]}</span><span className="text-xs text-slate-500">{journey.task}</span></td>
+      <td className="px-4 py-4">{path}</td>
+      <td className="px-4 py-4"><button type="button" onClick={() => onOpen(journey.currentStage)} className={linkClass}>Open Stage <span aria-hidden="true">→</span></button></td>
+    </tr>
   );
 }
 
@@ -155,15 +138,13 @@ export function ClaimsListPage() {
   const [formError, setFormError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successToast, setSuccessToast] = useState("");
-  const [completedClaims, setCompletedClaims] = useState<PatientClaimJourney[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyError, setHistoryError] = useState("");
-  const [selectedJourney, setSelectedJourney] = useState<PatientClaimJourney | null>(null);
+  const [openJourney, setOpenJourney] = useState<{ journeyId: string; stage: StageNumber } | null>(null);
   const canCreate = Boolean(user && canCreateRoles.includes(user.role));
   const requestedStage = searchParams.get("stage");
   const requestedPatientId = searchParams.get("startPatient");
   const isCompletedView = searchParams.get("status") === "completed";
-  const stageFilter: StageFilter = workflowStages.find((stage) => stage === requestedStage) ?? "ALL";
+  const stageFilter: StageFilter = stageNumbers.find((stage) => String(stage) === requestedStage) ?? "ALL";
+  const { journeys, loading: journeysLoading, error: journeysError } = useJourneys(isCompletedView ? "completed" : "active");
 
   async function refreshActiveStaff(): Promise<void> {
     try {
@@ -215,24 +196,6 @@ export function ClaimsListPage() {
   }, [isCompletedView]);
 
   useEffect(() => {
-    if (!isCompletedView) return;
-    let active = true;
-    setHistoryLoading(true);
-    setHistoryError("");
-    axiosClient.get<PatientClaimJourney[]>("/dashboard/journey", { params: { status: "completed" } })
-      .then(({ data }) => {
-        if (active) setCompletedClaims(data);
-      })
-      .catch(() => {
-        if (active) setHistoryError("Unable to load completed claims.");
-      })
-      .finally(() => {
-        if (active) setHistoryLoading(false);
-      });
-    return () => { active = false; };
-  }, [isCompletedView]);
-
-  useEffect(() => {
     if (!successToast) return;
     const timer = window.setTimeout(() => setSuccessToast(""), 4000);
     return () => window.clearTimeout(timer);
@@ -240,59 +203,32 @@ export function ClaimsListPage() {
 
   const filtered = useMemo(() => {
     const query = filter.trim().toLowerCase();
-    return claims.filter((claim) => {
-      if (isCompletedClaim(claim)) return false;
+    const insurerQuery = insurerFilter.trim().toLocaleLowerCase();
+    return journeys.filter((journey) => {
+      // While the other view is loading, the previous list is still in state.
+      if (journey.closed !== isCompletedView) return false;
       const matchesSearch = !query || [
-        claim.patient.name,
-        claim.patient.patientId ?? "",
-        claim.policy.policyNumber ?? "",
-        claim.policy.insurer ?? "",
-        claim.policy.tpa ?? "",
-        claim.stageData?.register?.insurerName ?? "",
-        claim.stageData?.register?.tpaName ?? "",
-        claim.stageData?.assessVerify?.insurerName ?? "",
-        claim.stageData?.assessVerify?.tpaName ?? "",
-        claim.encounter.diagnosis ?? "",
-        claim.stageData?.assessVerify?.diagnosis ?? "",
-        claim.stageData?.preAuthorize?.diagnosis ?? "",
-        claim.stageData?.treatMonitor?.diagnosis ?? "",
-        workflowLabels[claim.stage],
+        journey.claimNumber,
+        journey.patientName,
+        journey.uhid,
+        journey.policyNumber,
+        journey.insurerTpa,
+        journey.diagnosis,
+        journey.utrReference ?? "",
+        stageShortTitles[journey.currentStage],
+        journey.statusLabel,
       ].some((value) => value.toLowerCase().includes(query));
-      const matchesStage = stageFilter === "ALL" || claim.stage === stageFilter;
-      const selectedInsurer = insurerFilter.trim().toLocaleLowerCase();
-      const matchesInsurer = !selectedInsurer || [
-        claim.policy.insurer ?? "",
-        claim.policy.tpa ?? "",
-        claim.stageData?.register?.insurerName ?? "",
-        claim.stageData?.register?.tpaName ?? "",
-        claim.stageData?.assessVerify?.insurerName ?? "",
-        claim.stageData?.assessVerify?.tpaName ?? "",
-      ].some((value) => value.toLocaleLowerCase().includes(selectedInsurer));
+      const matchesStage = isCompletedView || stageFilter === "ALL" || journey.currentStage === stageFilter;
+      const matchesInsurer = !insurerQuery || journey.insurerTpa.toLocaleLowerCase().includes(insurerQuery);
       return matchesSearch && matchesStage && matchesInsurer;
     });
-  }, [claims, filter, insurerFilter, stageFilter]);
-
-  const filteredCompleted = useMemo(() => {
-    const query = filter.trim().toLowerCase();
-    const insurerQuery = insurerFilter.trim().toLocaleLowerCase();
-    return completedClaims.filter((claim) => {
-      const matchesSearch = [
-        claim.claimNumber,
-        claim.patientName,
-        claim.uhid,
-        claim.insurerTpa,
-        claim.diagnosis,
-      ].some((value) => value.toLowerCase().includes(query));
-      const matchesInsurer = !insurerQuery || claim.insurerTpa.toLocaleLowerCase().includes(insurerQuery);
-      return matchesSearch && matchesInsurer;
-    });
-  }, [completedClaims, filter, insurerFilter]);
+  }, [journeys, filter, insurerFilter, isCompletedView, stageFilter]);
 
   function chooseStage(stage: StageFilter): void {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete("status");
     if (stage === "ALL") nextParams.delete("stage");
-    else nextParams.set("stage", stage);
+    else nextParams.set("stage", String(stage));
     setSearchParams(nextParams, { replace: true });
   }
 
@@ -369,7 +305,7 @@ export function ClaimsListPage() {
       policy: {
         ...(form.insurer.trim() ? { insurer: form.insurer.trim() } : {}),
         ...(form.tpa.trim() ? { tpa: form.tpa.trim() } : {}),
-        policyNumber: "",
+        policyNumber: form.policyNumber.trim(),
       },
     };
 
@@ -405,7 +341,7 @@ export function ClaimsListPage() {
     setIsCreateOpen(true);
   }
 
-  function openClaimForRegisteredPatient(patient: RegisteredPatient): void {
+  function openClaimForRegisteredPatient(patient: RegisteredPatient, prefill: ClaimPrefill = {}): void {
     setPatientSelection(`${patient.fullName} · ${patient.uhid}`);
     setSelectedPatientRecordId(patient._id);
     setForm({
@@ -417,6 +353,10 @@ export function ClaimsListPage() {
       age: patient.age === undefined ? "" : String(patient.age),
       gender: patient.gender ?? "",
       address: patient.address ?? "",
+      diagnosis: prefill.diagnosis ?? "",
+      estimatedAmount: prefill.estimatedAmount ?? "",
+      insurer: prefill.insurer ?? "",
+      policyNumber: prefill.policyNumber ?? "",
     });
     setFormError("");
     setIsCreateOpen(true);
@@ -441,6 +381,12 @@ export function ClaimsListPage() {
     setError("");
     openClaimForRegisteredPatient(patient);
   }, [canCreate, patientsError, patientsLoading, registeredPatients, requestedPatientId, searchParams, setSearchParams]);
+
+  function startClaimFromJourney(patientRecordId: string, prefill: ClaimPrefill): void {
+    const patient = registeredPatients.find((item) => item._id === patientRecordId);
+    if (patient) openClaimForRegisteredPatient(patient, prefill);
+    else setError("The registered patient could not be found. Reload the page and try again.");
+  }
 
   const registeredPatientOptions = useMemo(
     () => registeredPatients.map((patient) => `${patient.fullName} · ${patient.uhid}`),
@@ -556,104 +502,42 @@ export function ClaimsListPage() {
         ))}
       </div>
 
-      {error && !isCompletedView && <p role="alert" className="mb-4 text-sm text-red-600">{error}</p>}
-      {!isCompletedView ? (
-        <>
-          <div className="mb-5 flex gap-2 overflow-x-auto pb-2" aria-label="Filter claims by workflow stage">
-            {stageTabs.map((stage) => {
-              const label = stage === "ALL" ? "All active stages" : workflowLabels[stage];
-              return (
-                <button
-                  key={stage}
-                  type="button"
-                  onClick={() => chooseStage(stage)}
-                  aria-pressed={stageFilter === stage}
-                  className={`shrink-0 rounded-full px-3 py-2 text-xs font-medium ${stageFilter === stage ? "bg-teal-700 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"}`}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <table className="w-full min-w-[720px] text-left text-sm">
-          <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-            <tr><th className="px-5 py-3">Patient</th><th className="px-5 py-3">Patient ID</th><th className="px-5 py-3">Insurer / TPA</th><th className="px-5 py-3">Admission</th><th className="px-5 py-3">Stage</th><th className="px-5 py-3">Action</th></tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {filtered.map((claim) => (
-              <tr key={claim._id} className="hover:bg-slate-50">
-                <td className="px-5 py-4 font-medium">{claim.patient.name}</td>
-                <td className="px-5 py-4 text-slate-600">{claim.patient.patientId ?? "—"}</td>
-                <td className="px-5 py-4 text-slate-600">{uniqueOptions([claim.policy.insurer, claim.policy.tpa]).join(" / ") || "—"}</td>
-                <td className="px-5 py-4 text-slate-600">{new Date(claim.encounter.admissionDate).toLocaleDateString()}</td>
-                <td className="px-5 py-4"><span className="rounded-full bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-800">{workflowLabels[claim.stage]}</span></td>
-                <td className="px-5 py-4">
-                  <Link
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-teal-600 bg-teal-50/40 px-3 py-1.5 text-xs font-medium text-teal-700 transition hover:bg-teal-600 hover:text-white"
-                    to={`/claims/${claim._id}`}
-                  >
-                    Open Claim <span aria-hidden="true">→</span>
-                  </Link>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {!error && filtered.length === 0 && (
-          <div className="p-6 text-center">
-            <p className="text-sm text-slate-500">{claims.length === 0 ? "No claims yet." : "No claims match these filters."}</p>
-            {claims.length === 0 && canCreate && <button type="button" onClick={() => void openExistingPatientClaimForm()} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"><Plus size={17} /> Start New Claim</button>}
-          </div>
-        )}
-          </div>
-        </>
-      ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-          {historyError && <p role="alert" className="p-4 text-sm text-red-600">{historyError}</p>}
-          <table className="w-full min-w-[1120px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-              <tr><th className="px-4 py-3">Claim ID</th><th className="px-4 py-3">Patient / UHID</th><th className="px-4 py-3">Insurer / TPA</th><th className="px-4 py-3">Diagnosis</th><th className="px-4 py-3">Claimed</th><th className="px-4 py-3">Settled</th><th className="px-4 py-3">UTR</th><th className="px-4 py-3">Closed</th><th className="px-4 py-3">Journey</th></tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredCompleted.map((journey) => (
-                <tr key={journey.claimId} className="hover:bg-slate-50">
-                  <td className="px-4 py-4">
-                    <Link
-                      to={`/claims/${journey.claimId}`}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-teal-600 bg-teal-50/40 px-3 py-1.5 text-xs font-medium text-teal-700 transition hover:bg-teal-600 hover:text-white"
-                    >
-                      {journey.claimNumber} <span aria-hidden="true">→</span>
-                    </Link>
-                  </td>
-                  <td className="px-4 py-4"><span className="block font-medium">{journey.patientName}</span><span className="text-xs text-slate-500">{journey.uhid || "UHID not recorded"}</span></td>
-                  <td className="px-4 py-4 text-slate-600">{journey.insurerTpa}</td>
-                  <td className="max-w-56 px-4 py-4 text-slate-600">{journey.diagnosis}</td>
-                  <td className="whitespace-nowrap px-4 py-4 text-slate-600">{formatCurrency(journey.claimedAmount)}</td>
-                  <td className="whitespace-nowrap px-4 py-4 font-medium text-slate-800">{formatCurrency(journey.settledAmount)}</td>
-                  <td className="px-4 py-4 text-slate-600">{journey.utrReference ?? "—"}</td>
-                  <td className="whitespace-nowrap px-4 py-4 text-slate-600">{journey.closedAt ? new Date(journey.closedAt).toLocaleDateString() : "—"}</td>
-                  <td className="px-4 py-4">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedJourney(journey)}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-teal-600 bg-teal-50/40 px-3 py-1.5 text-xs font-medium text-teal-700 transition hover:bg-teal-600 hover:text-white"
-                    >
-                      <Eye size={14} /> View Completed Journey <span aria-hidden="true">→</span>
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {historyLoading && <p className="p-6 text-center text-sm text-slate-500">Loading completed claims…</p>}
-          {!historyLoading && !historyError && filteredCompleted.length === 0 && <p className="p-6 text-center text-sm text-slate-500">{completedClaims.length === 0 ? "No completed claims yet." : "No completed claims match your search."}</p>}
+      {(error || journeysError) && <p role="alert" className="mb-4 text-sm text-red-600">{error || journeysError}</p>}
+      {!isCompletedView && (
+        <div className="mb-5 flex gap-2 overflow-x-auto pb-2" aria-label="Filter claims by journey stage">
+          {stageTabs.map((stage) => (
+            <button
+              key={stage}
+              type="button"
+              onClick={() => chooseStage(stage)}
+              aria-pressed={stageFilter === stage}
+              className={`shrink-0 rounded-full px-3 py-2 text-xs font-medium ${stageFilter === stage ? "bg-teal-700 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"}`}
+            >
+              {stage === "ALL" ? "All active stages" : `${stage}. ${stageShortTitles[stage]}`}
+            </button>
+          ))}
         </div>
       )}
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <table className={`w-full text-left text-sm ${isCompletedView ? "min-w-[1120px]" : "min-w-[900px]"}`}>
+          <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+            {isCompletedView
+              ? <tr><th className="px-4 py-3">Claim ID</th><th className="px-4 py-3">Patient / UHID</th><th className="px-4 py-3">Insurer / TPA</th><th className="px-4 py-3">Claimed</th><th className="px-4 py-3">Insurer paid</th><th className="px-4 py-3">From patient</th><th className="px-4 py-3">Outcome / UTR</th><th className="px-4 py-3">Closed</th><th className="px-4 py-3">Journey</th></tr>
+              : <tr><th className="px-4 py-3">Patient / UHID</th><th className="px-4 py-3">Claim</th><th className="px-4 py-3">Insurer / TPA</th><th className="px-4 py-3">Current stage</th><th className="px-4 py-3">Journey</th><th className="px-4 py-3">Action</th></tr>}
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {filtered.map((journey) => <JourneyRow key={journey.journeyId} journey={journey} completed={isCompletedView} onOpen={(stage) => setOpenJourney({ journeyId: journey.journeyId, stage })} />)}
+          </tbody>
+        </table>
+        {journeysLoading && filtered.length === 0 && <p className="p-6 text-center text-sm text-slate-500">Loading claims…</p>}
+        {!journeysLoading && !journeysError && filtered.length === 0 && (
+          <p className="p-6 text-center text-sm text-slate-500">{journeys.length === 0 ? isCompletedView ? "No completed claims yet." : "No active journeys yet." : "No claims match these filters."}</p>
+        )}
+      </div>
 
       {successToast && <div role="status" className="fixed right-5 top-5 z-50 rounded-lg bg-emerald-700 px-4 py-3 text-sm font-medium text-white shadow-lg">{successToast}</div>}
 
-      {selectedJourney && <CompletedJourneyModal journey={selectedJourney} onClose={() => setSelectedJourney(null)} />}
+      {openJourney && <StageDetailModal key={openJourney.journeyId} journeyId={openJourney.journeyId} initialStage={openJourney.stage} onStartClaim={startClaimFromJourney} onClose={() => setOpenJourney(null)} />}
 
       {isPatientRegistrationOpen && (
         <RegisterPatientModal
@@ -777,6 +661,7 @@ export function ClaimsListPage() {
                       placeholder="Choose or enter a diagnosis"
                     />
                   </div>
+                  <label className="text-sm font-medium text-slate-700 sm:col-span-2">Policy number<input maxLength={80} value={form.policyNumber} onChange={(event) => updateForm("policyNumber", event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" /></label>
                   <label className="text-sm font-medium text-slate-700 sm:col-span-2">Estimated claim amount <span className="text-red-600">*</span><input required type="number" min="0" step="0.01" value={form.estimatedAmount} onChange={(event) => updateForm("estimatedAmount", event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" /></label>
                 </div>
               </div>

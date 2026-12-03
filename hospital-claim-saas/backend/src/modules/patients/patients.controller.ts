@@ -1,6 +1,12 @@
 import type { NextFunction, Request, Response } from "express";
 import { z } from "zod";
+import type { AuthenticatedUser } from "../../middleware/auth.middleware";
+import { listContacts } from "../../repositories/email.repository";
+import { findOpenPatientJourney, insertJourney } from "../../repositories/journey.repository";
 import { insertPatient, listTenantPatients, patientUhidExists } from "../../repositories/patient.repository";
+import { gmailAccess } from "../gmail/gmail.access";
+import { runAction } from "../journeys/journey.actions";
+import { suggestedContact } from "../journeys/journey.service";
 
 function redactAadhaarDigits(value: string): string {
   return value
@@ -16,8 +22,28 @@ const patientSchema = z.object({
   age: z.number().int().min(0).max(130).optional(),
   gender: z.enum(["MALE", "FEMALE", "OTHER"]).optional(),
   address: z.string().transform(redactAadhaarDigits).pipe(z.string().max(500)).optional(),
+  email: z.union([z.string().trim().toLowerCase().email().max(254), z.literal("")]).optional(),
   verificationMethod: z.enum(["OCR", "MANUAL"]).optional(),
 }).strict();
+
+type HospitalRequest = "SENT" | "SKIPPED" | "FAILED";
+
+/** Asks the hospital for its documents as soon as a patient is registered. Never fails the registration. */
+async function requestHospitalDocuments(user: AuthenticatedUser, patientId: string): Promise<HospitalRequest> {
+  try {
+    const journey = await insertJourney({ hospitalId: user.hospitalId, patientId })
+      ?? await findOpenPatientJourney(patientId, user.hospitalId);
+    const access = gmailAccess(user);
+    if (!journey || !access.configured || !access.allowed) return "SKIPPED";
+    const to = suggestedContact(await listContacts(user.hospitalId), "HOSPITAL", []);
+    if (!to) return "SKIPPED";
+    await runAction(user, journey._id, "requestHospital", { to, send: true });
+    return "SENT";
+  } catch (error) {
+    console.error("The hospital document request could not be sent", error instanceof Error ? error.message : error);
+    return "FAILED";
+  }
+}
 
 export async function listPatients(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -51,9 +77,10 @@ export async function createPatient(req: Request, res: Response, next: NextFunct
       age: parsed.data.age,
       gender: parsed.data.gender,
       address: parsed.data.address,
+      email: parsed.data.email || undefined,
       verificationMethod: parsed.data.verificationMethod ?? "MANUAL",
     });
-    res.status(201).json(patient);
+    res.status(201).json({ ...patient, hospitalRequest: await requestHospitalDocuments(req.user!, patient._id) });
   } catch (error) {
     next(error);
   }

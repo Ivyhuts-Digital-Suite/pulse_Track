@@ -1,0 +1,322 @@
+/** The operator actions that move a journey from one stage to the next. */
+import { z } from "zod";
+import { transaction, type Queryable } from "../../config/db";
+import type { AuthenticatedUser } from "../../middleware/auth.middleware";
+import { findTenantClaim, saveClaim, type ClaimRecord } from "../../repositories/claim.repository";
+import { listJourneyEmails } from "../../repositories/email.repository";
+import { findJourney, listFiles, saveJourneyData, type JourneyFileRecord, type JourneyRecord } from "../../repositories/journey.repository";
+import { findTenantPatient, setPatientEmail, type PatientRecord } from "../../repositories/patient.repository";
+import { WorkflowStage } from "../../types/workflow.types";
+import { recordAuditEvent } from "../audit/audit.service";
+import { gmailAccess } from "../gmail/gmail.access";
+import { sendJourneyMail, type JourneyMail } from "../gmail/gmail.send";
+import { denialNoticeMail, hospitalRequestMail, insurerSubmissionMail, queryReplyMail, type MailSubject } from "../gmail/gmail.templates";
+import { claimNumber, patientEmailOf } from "./journey.service";
+import { canEditStage, deriveJourney, hospitalStage, insurerState, patientBalance, patientStage } from "./journey.state";
+import type { InsurerProgress, JourneyData, StageNumber } from "./journey.types";
+
+export class ActionError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+    this.name = "ActionError";
+  }
+}
+
+const email = z.string().trim().toLowerCase().email().max(254);
+const optionalEmail = z.union([email, z.literal("")]).optional();
+const amount = z.number().finite().nonnegative().max(1e12);
+const text = z.string().trim().max(2000);
+
+const schemas = {
+  requestHospital: z.object({ to: optionalEmail, send: z.boolean() }).strict(),
+  submitInsurer: z.object({ to: optionalEmail, send: z.boolean(), claimedAmount: amount.positive(), includeGovId: z.boolean().default(false), note: text.optional() }).strict(),
+  decide: z.object({
+    decision: z.enum(["APPROVED", "PARTIAL", "QUERY", "REJECTED"]),
+    approvedAmount: amount.optional(),
+    reference: z.string().trim().max(120).optional(),
+    reason: text.optional(),
+  }).strict(),
+  dismissSuggestion: z.object({}).strict(),
+  queryReply: z.object({ to: optionalEmail, send: z.boolean(), note: text.min(1), fileIds: z.array(z.string().regex(/^[a-f\d]{24}$/i)).max(10).default([]) }).strict(),
+  resubmit: z.object({}).strict(),
+  recordPayment: z.object({ amount: amount.positive(), utr: z.string().trim().min(3).max(80), paidOn: z.string().date() }).strict(),
+  notifyDenial: z.object({ to: optionalEmail, send: z.boolean(), payableAmount: amount }).strict(),
+  markCollected: z.object({
+    patientAmount: amount.optional(),
+    receiptNo: z.string().trim().max(80).optional(),
+    notes: text.optional(),
+  }).strict(),
+  setPatientEmail: z.object({ email: z.union([email, z.literal("")]) }).strict(),
+};
+
+export type ActionName = keyof typeof schemas;
+
+export const actionStages: Record<ActionName, StageNumber> = {
+  setPatientEmail: 1,
+  requestHospital: 2,
+  submitInsurer: 3,
+  decide: 3,
+  dismissSuggestion: 3,
+  queryReply: 3,
+  resubmit: 3,
+  recordPayment: 4,
+  notifyDenial: 5,
+  markCollected: 6,
+};
+
+export function isActionName(value: string): value is ActionName {
+  return Object.prototype.hasOwnProperty.call(schemas, value);
+}
+
+interface Context {
+  user: AuthenticatedUser;
+  journey: JourneyRecord;
+  data: JourneyData;
+  claim?: ClaimRecord;
+  patient?: PatientRecord;
+  files: JourneyFileRecord[];
+  client: Queryable;
+}
+
+function mailSubject({ journey, claim, patient, data }: Context): MailSubject {
+  return {
+    tag: journey.tag,
+    patientName: claim?.patient.name ?? patient?.fullName ?? "the patient",
+    uhid: claim?.patient.patientId ?? patient?.uhid ?? "",
+    policyNumber: claim?.policy.policyNumber || data.fields?.["1"]?.policyNumber,
+    claimNumber: claim ? claimNumber(claim) : undefined,
+  };
+}
+
+async function deliver(context: Context, mail: Omit<JourneyMail, "journey" | "claim" | "uhid">): Promise<void> {
+  const access = gmailAccess(context.user);
+  if (!access.allowed) throw new ActionError(403, access.reason ?? "Your account cannot use Gmail.");
+  if (!access.configured) throw new ActionError(409, "Gmail is not configured. Record the step manually instead.");
+  if (!mail.to) throw new ActionError(400, "Enter the recipient's email address.");
+  await sendJourneyMail({ ...mail, journey: context.journey, claim: context.claim, uhid: mailSubject(context).uhid }, context.client);
+}
+
+function requireClaim(context: Context): ClaimRecord {
+  if (!context.claim) throw new ActionError(409, "Create and confirm the claim first.");
+  return context.claim;
+}
+
+function history(insurer: InsurerProgress | undefined, event: string, note?: string): InsurerProgress["history"] {
+  return [...(insurer?.history ?? []), { at: new Date().toISOString(), event, ...(note ? { note } : {}) }].slice(-50);
+}
+
+type Handlers = { [Name in ActionName]: (context: Context, input: z.infer<(typeof schemas)[Name]>) => Promise<void> };
+
+const handlers: Handlers = {
+  async setPatientEmail(context, input) {
+    if (input.email) context.data.patientEmail = input.email;
+    else delete context.data.patientEmail;
+    if (context.patient) await setPatientEmail(context.patient._id, context.journey.hospitalId, input.email, context.client);
+  },
+
+  async requestHospital(context, input) {
+    if (input.send) {
+      const mail = hospitalRequestMail(mailSubject(context));
+      await deliver(context, { to: input.to ?? "", recipientType: "HOSPITAL", stage: 2, ...mail });
+    }
+    context.data.hospital = {
+      requestedAt: new Date().toISOString(),
+      requestedTo: input.to || context.data.hospital?.requestedTo,
+      method: input.send ? "EMAIL" : "MANUAL",
+    };
+  },
+
+  async submitInsurer(context, input) {
+    const claim = requireClaim(context);
+    const { data } = context;
+    if (insurerState(data) !== "NOT_SUBMITTED") throw new ActionError(409, "This claim has already been submitted.");
+    const snapshot = { hasClaim: true, claimClosed: claim.isClosed, data, files: context.files };
+    if (patientStage(snapshot) !== "VERIFIED") throw new ActionError(409, "Verify the patient's government ID and policy card first (stage 1).");
+    if (hospitalStage(snapshot) !== "COMPLETE") throw new ActionError(409, "Verify the diagnosis report, clinical notes and itemized bill first (stage 2).");
+
+    if (input.send) {
+      const files = context.files.filter((file) => file.verified &&
+        (file.stage === 2 || (file.stage === 1 && (file.kind !== "GOV_ID" || input.includeGovId))));
+      const mail = insurerSubmissionMail(mailSubject(context), {
+        claimedAmount: input.claimedAmount,
+        diagnosis: data.fields?.["2"]?.diagnosis || claim.encounter.diagnosis,
+        documents: files.map((file) => file.originalName),
+        note: input.note,
+      });
+      await deliver(context, { to: input.to ?? "", recipientType: "INSURER", stage: 3, files, ...mail });
+    }
+    data.insurer = {
+      state: "SUBMITTED",
+      submittedAt: new Date().toISOString(),
+      submittedTo: input.to || undefined,
+      method: input.send ? "EMAIL" : "MANUAL",
+      claimedAmount: input.claimedAmount,
+      history: history(data.insurer, input.send ? "Claim sent to insurer" : "Claim marked as sent", input.note),
+    };
+    claim.stage = WorkflowStage.SUBMIT_CLAIM;
+    claim.stageData = { ...claim.stageData, submitClaim: { claimedAmount: input.claimedAmount, claimSubmissionRef: context.journey.tag } };
+    await saveClaim(claim, context.client);
+  },
+
+  async decide(context, input) {
+    const insurer = context.data.insurer;
+    if (!insurer || !["SUBMITTED", "QUERY", "REPLIED"].includes(insurer.state)) {
+      throw new ActionError(409, "A decision can only be recorded while the claim is with the insurer.");
+    }
+    if (input.decision === "QUERY") {
+      if (!input.reason) throw new ActionError(400, "Describe what the insurer is asking for.");
+      context.data.insurer = { ...insurer, state: "QUERY", queryNote: input.reason, suggestion: undefined, history: history(insurer, "Insurer raised a query", input.reason) };
+      return;
+    }
+    const claimed = insurer.claimedAmount;
+    if (input.decision !== "REJECTED" && !input.approvedAmount) throw new ActionError(400, "Enter the approved amount.");
+    if (input.decision !== "APPROVED" && !input.reason) throw new ActionError(400, "Enter the reason given by the insurer.");
+    if (input.decision === "PARTIAL" && claimed !== undefined && input.approvedAmount! >= claimed) {
+      throw new ActionError(400, "A partial approval must be less than the claimed amount.");
+    }
+    context.data.insurer = {
+      ...insurer,
+      state: input.decision,
+      approvedAmount: input.decision === "REJECTED" ? undefined : input.approvedAmount,
+      reference: input.reference || insurer.reference,
+      reason: input.decision === "APPROVED" ? undefined : input.reason,
+      decidedAt: new Date().toISOString(),
+      suggestion: undefined,
+      history: history(insurer, { APPROVED: "Approved", PARTIAL: "Partially approved", REJECTED: "Rejected" }[input.decision], input.reason),
+    };
+    delete context.data.denial;
+  },
+
+  async dismissSuggestion(context) {
+    if (context.data.insurer) delete context.data.insurer.suggestion;
+  },
+
+  async queryReply(context, input) {
+    const insurer = context.data.insurer;
+    if (!insurer || insurer.state !== "QUERY") throw new ActionError(409, "There is no open insurer query to answer.");
+    if (input.send) {
+      const files = context.files.filter((file) => input.fileIds.includes(file._id));
+      if (files.length !== input.fileIds.length) throw new ActionError(400, "A selected document is no longer on this journey.");
+      const previous = [...await listJourneyEmails(context.journey._id)].reverse().find((item) => item.senderType === "INSURER");
+      const mail = queryReplyMail(mailSubject(context), input.note, files.map((file) => file.originalName));
+      await deliver(context, {
+        to: input.to || insurer.submittedTo || "",
+        recipientType: "INSURER",
+        stage: 3,
+        files,
+        thread: previous ? { threadId: previous.threadId, rfcMessageId: previous.rfcMessageId, subject: previous.subject } : undefined,
+        ...mail,
+      });
+    }
+    context.data.insurer = {
+      ...insurer,
+      state: "REPLIED",
+      submittedTo: insurer.submittedTo || input.to || undefined,
+      repliedAt: new Date().toISOString(),
+      suggestion: undefined,
+      history: history(insurer, input.send ? "Query reply sent" : "Query reply marked as sent", input.note),
+    };
+  },
+
+  async resubmit(context) {
+    const insurer = context.data.insurer;
+    if (!insurer || insurer.state !== "REJECTED") throw new ActionError(409, "Only a rejected claim can be reopened for resubmission.");
+    context.data.insurer = { state: "NOT_SUBMITTED", submittedTo: insurer.submittedTo, history: history(insurer, "Reopened for resubmission") };
+    delete context.data.denial;
+  },
+
+  async recordPayment(context, input) {
+    requireClaim(context);
+    const state = insurerState(context.data);
+    if (state !== "APPROVED" && state !== "PARTIAL") throw new ActionError(409, "A payment can only be recorded after the insurer approves the claim.");
+    context.data.payment = { ...input, recordedAt: new Date().toISOString() } as NonNullable<JourneyData["payment"]>;
+  },
+
+  async notifyDenial(context, input) {
+    const { data } = context;
+    const state = insurerState(data);
+    if (state !== "REJECTED" && state !== "PARTIAL") throw new ActionError(409, "There is no denial to notify.");
+    const to = input.to || patientEmailOf(context.journey, context.patient) || "";
+    if (input.send) {
+      const mail = denialNoticeMail(mailSubject(context), {
+        partial: state === "PARTIAL",
+        reason: data.insurer?.reason ?? "Not stated",
+        payable: input.payableAmount,
+        approved: data.insurer?.approvedAmount,
+        claimed: data.insurer?.claimedAmount,
+      });
+      await deliver(context, { to, recipientType: "PATIENT", stage: 5, ...mail });
+    }
+    data.denial = { notifiedAt: new Date().toISOString(), notifiedTo: to || undefined, method: input.send ? "EMAIL" : "MANUAL", payableAmount: input.payableAmount };
+  },
+
+  async markCollected(context, input) {
+    const claim = requireClaim(context);
+    const { data } = context;
+    const state = insurerState(data);
+    if (state !== "APPROVED" && state !== "PARTIAL" && state !== "REJECTED") throw new ActionError(409, "Record the insurer's decision first.");
+    if (state !== "REJECTED" && !data.payment) throw new ActionError(409, "Record the insurer's payment and UTR first (stage 4).");
+    if (state !== "APPROVED" && !data.denial?.notifiedAt) throw new ActionError(409, "Notify the patient of the denial first (stage 5).");
+    const balance = patientBalance(data) ?? 0;
+    const patientAmount = input.patientAmount ?? 0;
+    if (state === "REJECTED" && patientAmount <= 0) throw new ActionError(400, "Enter the amount collected from the patient.");
+    if (state === "PARTIAL" && input.patientAmount === undefined) throw new ActionError(400, "Enter the amount collected from the patient.");
+    if (patientAmount > 0 && !input.receiptNo) throw new ActionError(400, "Enter the receipt number for the patient payment.");
+    if (state !== "APPROVED" && patientAmount + 0.01 < balance && !input.notes) {
+      throw new ActionError(400, "Less than the payable balance was collected. Add a note explaining the difference.");
+    }
+
+    const at = new Date();
+    data.collection = {
+      outcome: state === "APPROVED" ? "SETTLED_INSURANCE" : "COLLECTED_PATIENT",
+      insuranceAmount: data.payment?.amount,
+      patientAmount: patientAmount > 0 ? patientAmount : undefined,
+      utr: data.payment?.utr,
+      receiptNo: input.receiptNo || undefined,
+      notes: input.notes || undefined,
+      at: at.toISOString(),
+    };
+    const settled = data.payment?.amount ?? 0;
+    claim.isClosed = true;
+    claim.closedAt = at;
+    claim.stage = WorkflowStage.SETTLE_CLOSE;
+    claim.stageData = {
+      ...claim.stageData,
+      settleClose: {
+        settledAmount: settled,
+        deductions: Math.max((data.insurer?.claimedAmount ?? settled) - settled, 0),
+        settlementRef: data.payment?.utr || input.receiptNo || "",
+      },
+    };
+    await saveClaim(claim, context.client);
+  },
+};
+
+export async function runAction(user: AuthenticatedUser, journeyId: string, name: ActionName, body: unknown): Promise<void> {
+  if (!canEditStage(user.role, actionStages[name])) throw new ActionError(403, "Your role can view this stage but cannot update it.");
+  const parsed = schemas[name].safeParse(body ?? {});
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    throw new ActionError(400, `Check the ${issue.path.join(".") || "details"} entered: ${issue.message}`);
+  }
+
+  // The journey stays locked while mail is sent, so a double click cannot send twice.
+  await transaction(async (client) => {
+    const journey = await findJourney(journeyId, user.hospitalId, { client, lock: true });
+    if (!journey) throw new ActionError(404, "Journey not found");
+    const claim = journey.claimId ? await findTenantClaim(journey.claimId, user.hospitalId, { client, lock: true }) ?? undefined : undefined;
+    const patient = journey.patientId ? await findTenantPatient(journey.patientId, user.hospitalId) ?? undefined : undefined;
+    const files = await listFiles([journey._id], client);
+    const data: JourneyData = structuredClone(journey.data);
+    const closed = deriveJourney({ hasClaim: Boolean(claim), claimClosed: Boolean(claim?.isClosed), data, files }).closed;
+    if (closed && name !== "setPatientEmail") throw new ActionError(409, "This journey is complete.");
+
+    const context: Context = { user, journey, data, claim, patient, files, client };
+    await (handlers[name] as (context: Context, input: unknown) => Promise<void>)(context, parsed.data);
+    await saveJourneyData(journey._id, context.data, client);
+    await recordAuditEvent(user, journey.claimId ?? journey._id, `JOURNEY_${name.replace(/[A-Z]/g, "_$&").toUpperCase()}`, {
+      stage: actionStages[name],
+      ...("send" in (parsed.data as object) ? { emailed: (parsed.data as { send: boolean }).send } : {}),
+    }, client);
+  });
+}

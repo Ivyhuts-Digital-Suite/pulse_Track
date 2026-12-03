@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { ClipboardCheck, Clock3, Layers3, Plus, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { axiosClient } from "../api/axiosClient";
-import { workflowLabels, workflowStages, type WorkflowStage } from "../types";
+import { useJourneys } from "../components/journey/useJourneys";
+import { stageNumbers, stageShortTitles, type ClaimPrefill } from "../types/journey";
 import { PatientClaimJourney } from "../components/dashboard/PatientClaimJourney";
 import { RegisterPatientModal } from "../components/patients/RegisterPatientModal";
 import type { ClaimCase } from "../types";
@@ -10,7 +11,6 @@ import type { StaffAccount } from "../data/demoStaff";
 import { getDiagnosisOptions, getPayerOptions, getTpaOptionLabels, getTpaOptions, getWardDepartmentOptions, idProofTypes } from "../data/claimOptions";
 import { SmartCombobox } from "../components/SmartCombobox";
 
-interface StageCount { _id: WorkflowStage; count: number; closedCount?: number }
 interface RegisteredPatient {
   _id: string;
   uhid: string;
@@ -37,11 +37,11 @@ interface DashboardClaimForm {
   tpa: string;
   diagnosis: string;
   estimatedAmount: string;
+  policyNumber: string;
 }
 
 export function DashboardPage() {
-  const [counts, setCounts] = useState<StageCount[]>([]);
-  const [error, setError] = useState("");
+  const { journeys, error } = useJourneys("all");
   const [registrationOpen, setRegistrationOpen] = useState(false);
   const [claims, setClaims] = useState<ClaimCase[]>([]);
   const [staff, setStaff] = useState<StaffAccount[]>([]);
@@ -51,12 +51,12 @@ export function DashboardPage() {
   const [claimError, setClaimError] = useState("");
   const [claimSubmitting, setClaimSubmitting] = useState(false);
   useEffect(() => {
-    axiosClient.get<StageCount[]>("/claims/summary/stages")
-      .then(({ data }) => setCounts(data))
-      .catch(() => setError("Unable to load claims summary."));
     axiosClient.get<ClaimCase[]>("/claims").then(({ data }) => setClaims(data)).catch(() => setClaims([]));
     axiosClient.get<StaffAccount[]>("/users/active").then(({ data }) => setStaff(data)).catch(() => setStaff([]));
-    axiosClient.get<RegisteredPatient[]>("/patients").then(({ data }) => setRegisteredPatients(data)).catch(() => setRegisteredPatients([]));
+    const loadPatients = () => void axiosClient.get<RegisteredPatient[]>("/patients").then(({ data }) => setRegisteredPatients(data)).catch(() => undefined);
+    loadPatients();
+    window.addEventListener("claims-updated", loadPatients);
+    return () => window.removeEventListener("claims-updated", loadPatients);
   }, []);
 
   const wardOptions = useMemo(() => getWardDepartmentOptions(staff), [staff]);
@@ -65,14 +65,14 @@ export function DashboardPage() {
   const tpaLabels = useMemo(() => getTpaOptionLabels(staff), [staff]);
   const diagnosisOptions = useMemo(() => getDiagnosisOptions(claims), [claims]);
 
-  const total = counts.reduce((sum, item) => sum + item.count, 0);
+  const active = journeys.filter((journey) => !journey.closed);
   const cards = [
-    { title: "Total claims", value: total, icon: Layers3 },
-    { title: "In progress", value: total - (counts.find((item) => item._id === "07_SETTLE_CLOSE")?.closedCount ?? 0), icon: Clock3 },
-    { title: "Settled", value: counts.find((item) => item._id === "07_SETTLE_CLOSE")?.closedCount ?? 0, icon: ClipboardCheck },
+    { title: "Patient journeys", value: journeys.length, icon: Layers3 },
+    { title: "In progress", value: active.length, icon: Clock3 },
+    { title: "Completed", value: journeys.length - active.length, icon: ClipboardCheck },
   ];
 
-  function openStartClaim(patientId: string): void {
+  function openStartClaim(patientId: string, prefill: ClaimPrefill): void {
     const patient = registeredPatients.find((item) => item._id === patientId);
     if (!patient) return;
     setClaimForm({
@@ -87,10 +87,11 @@ export function DashboardPage() {
       consentSigned: false,
       admissionDate: new Date().toISOString().slice(0, 10),
       wardDepartment: "",
-      insurer: "",
+      insurer: prefill.insurer ?? "",
       tpa: "",
-      diagnosis: "",
-      estimatedAmount: "",
+      diagnosis: prefill.diagnosis ?? "",
+      estimatedAmount: prefill.estimatedAmount ?? "",
+      policyNumber: prefill.policyNumber ?? "",
     });
     setClaimError("");
     setClaimFormOpen(true);
@@ -125,17 +126,12 @@ export function DashboardPage() {
         policy: {
           ...(claimForm.insurer ? { insurer: claimForm.insurer } : {}),
           ...(claimForm.tpa ? { tpa: claimForm.tpa } : {}),
-          policyNumber: "",
+          policyNumber: claimForm.policyNumber.trim(),
         },
       });
       setClaimFormOpen(false);
       window.dispatchEvent(new CustomEvent("claims-updated"));
-      await Promise.all([
-        axiosClient.get<ClaimCase[]>("/claims").then(({ data }) => setClaims(data)).catch(() => undefined),
-        axiosClient.get<StageCount[]>("/claims/summary/stages").then(({ data }) => setCounts(data)).catch(() => undefined),
-        axiosClient.get<RegisteredPatient[]>("/patients").then(({ data }) => setRegisteredPatients(data)).catch(() => undefined),
-        axiosClient.get<{ journeys: unknown[] }>("/claims/journeys").catch(() => undefined),
-      ]);
+      await axiosClient.get<ClaimCase[]>("/claims").then(({ data }) => setClaims(data)).catch(() => undefined);
     } catch {
       setClaimError("Unable to create the claim.");
     } finally {
@@ -155,12 +151,12 @@ export function DashboardPage() {
       </div>
       <PatientClaimJourney onStartClaim={openStartClaim} />
       <section className="mt-7 rounded-xl border border-slate-200 bg-white p-5">
-        <h2 className="font-semibold">Workflow stages</h2>
+        <h2 className="font-semibold">Active journeys by stage</h2>
         <div className="mt-4 divide-y divide-slate-100">
-          {workflowStages.map((stage) => (
-            <Link key={stage} to={`/claims?stage=${encodeURIComponent(stage)}`} className="flex cursor-pointer justify-between rounded-lg px-3 py-2.5 text-sm transition hover:bg-teal-50 hover:text-teal-800">
-              <span className="text-slate-600">{workflowLabels[stage]}</span>
-              <span className="font-semibold">{counts.find((item) => item._id === stage)?.count ?? 0}</span>
+          {stageNumbers.map((stage) => (
+            <Link key={stage} to={`/claims?stage=${stage}`} className="flex cursor-pointer justify-between rounded-lg px-3 py-2.5 text-sm transition hover:bg-teal-50 hover:text-teal-800">
+              <span className="text-slate-600">{stage}. {stageShortTitles[stage]}</span>
+              <span className="font-semibold">{active.filter((journey) => journey.currentStage === stage).length}</span>
             </Link>
           ))}
         </div>
@@ -171,12 +167,7 @@ export function DashboardPage() {
           onRegistered={() => {
             setRegistrationOpen(false);
             window.dispatchEvent(new CustomEvent("claims-updated"));
-            void Promise.all([
-              axiosClient.get<ClaimCase[]>("/claims").then(({ data }) => setClaims(data)).catch(() => undefined),
-              axiosClient.get<StageCount[]>("/claims/summary/stages").then(({ data }) => setCounts(data)).catch(() => undefined),
-              axiosClient.get<RegisteredPatient[]>("/patients").then(({ data }) => setRegisteredPatients(data)).catch(() => undefined),
-              axiosClient.get<{ journeys: unknown[] }>("/claims/journeys").catch(() => undefined),
-            ]);
+            void axiosClient.get<ClaimCase[]>("/claims").then(({ data }) => setClaims(data)).catch(() => undefined);
           }}
           wardOptions={wardOptions}
           insurerOptions={insurerOptions}
@@ -212,6 +203,7 @@ export function DashboardPage() {
                 <div><label htmlFor="dashboard-insurer" className="text-sm font-medium">Insurer / TPA Name</label><SmartCombobox id="dashboard-insurer" value={claimForm.insurer} options={insurerOptions} optionLabels={tpaLabels} onChange={(value) => setClaimForm((previous) => previous && ({ ...previous, insurer: value }))} placeholder="Choose or enter insurer" /></div>
                 <div><label htmlFor="dashboard-tpa" className="text-sm font-medium">TPA Name</label><SmartCombobox id="dashboard-tpa" value={claimForm.tpa} options={tpaOptions} optionLabels={tpaLabels} onChange={(value) => setClaimForm((previous) => previous && ({ ...previous, tpa: value }))} placeholder="Choose or enter TPA" /></div>
                 <div className="sm:col-span-2"><label htmlFor="dashboard-diagnosis" className="text-sm font-medium">Provisional Diagnosis</label><SmartCombobox id="dashboard-diagnosis" value={claimForm.diagnosis} options={diagnosisOptions} onChange={(value) => setClaimForm((previous) => previous && ({ ...previous, diagnosis: value }))} placeholder="Choose or enter diagnosis" /></div>
+                <label className="text-sm font-medium sm:col-span-2">Policy Number<input maxLength={80} value={claimForm.policyNumber} onChange={(event) => setClaimForm((previous) => previous && ({ ...previous, policyNumber: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" /></label>
                 <label className="text-sm font-medium sm:col-span-2">Estimated Claim Amount *<input required type="number" min="0" step="0.01" value={claimForm.estimatedAmount} onChange={(event) => setClaimForm((previous) => previous && ({ ...previous, estimatedAmount: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" /></label>
               </div>
               {claimError && <p className="text-sm text-red-600">{claimError}</p>}

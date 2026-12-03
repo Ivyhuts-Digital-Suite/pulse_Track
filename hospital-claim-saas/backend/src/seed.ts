@@ -7,7 +7,7 @@ async function seed(): Promise<void> {
     const hospitalId = await seedDemoTenantAndUsers();
 
     await transaction(async (client) => {
-      for (const table of ["chat_messages", "audit_logs", "claim_cases", "patients"]) {
+      for (const table of ["email_messages", "journeys", "chat_messages", "audit_logs", "claim_cases", "patients"]) {
         await query(`DELETE FROM ${table} WHERE hospital_id = $1`, [hospitalId], client);
       }
     });

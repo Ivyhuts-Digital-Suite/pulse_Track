@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Mail, Users } from "lucide-react";
+import { Users } from "lucide-react";
 import { axiosClient } from "../api/axiosClient";
 import { SmartCombobox } from "../components/SmartCombobox";
+import { GmailSettings } from "../components/journey/GmailSettings";
 import { useAuth } from "../context/AuthContext";
 import { getStaffDisplayName, mergeStaffAccounts, type StaffAccount } from "../data/demoStaff";
 import { uniqueOptions, wardDepartmentPresets } from "../data/claimOptions";
@@ -166,7 +167,7 @@ export function SettingsPage() {
             {isAdmin ? "Staff approvals and access are managed above." : "Contact your hospital administrator to manage staff access."}
           </p>
         </section>
-        <section className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex items-center gap-3"><Mail className="text-teal-700" /><div><h2 className="font-semibold">Email sync</h2><p className="text-sm text-slate-500">Connect insurer and TPA mailboxes.</p></div></div><p className="mt-5 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">IMAP / SMTP integration is not configured yet.</p></section>
+        <GmailSettings />
       </div>
     </div>
   );

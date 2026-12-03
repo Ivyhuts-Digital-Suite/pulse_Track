@@ -1,5 +1,6 @@
 import type { ErrorRequestHandler } from "express";
 import multer from "multer";
+import { GmailNotConfiguredError } from "../modules/gmail/gmail.client";
 import { isUniqueViolation } from "../repositories/shared";
 import { UnsupportedDocumentTypeError } from "./upload.middleware";
 
@@ -11,6 +12,10 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
   }
   if (error instanceof UnsupportedDocumentTypeError) {
     res.status(400).json({ message: error.message });
+    return;
+  }
+  if (error instanceof GmailNotConfiguredError) {
+    res.status(409).json({ message: error.message });
     return;
   }
   if (isUniqueViolation(error)) {

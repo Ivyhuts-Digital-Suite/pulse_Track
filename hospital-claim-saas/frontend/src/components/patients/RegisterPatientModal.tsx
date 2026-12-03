@@ -46,6 +46,7 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
   const [imagePreviewUrl, setImagePreviewUrl] = useState("");
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [ocrCompleted, setOcrCompleted] = useState(false);
+  const [email, setEmail] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -142,14 +143,10 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
         ...(patient.age ? { age: Number(patient.age) } : {}),
         ...(patient.gender ? { gender: patient.gender } : {}),
         ...(patient.address ? { address: patient.address } : {}),
+        ...(email.trim() ? { email: email.trim() } : {}),
         verificationMethod: ocrCompleted ? "OCR" : "MANUAL",
       });
       window.dispatchEvent(new CustomEvent("claims-updated"));
-      await Promise.all([
-        axiosClient.get("/claims/journeys").catch(() => undefined),
-        axiosClient.get("/claims").catch(() => undefined),
-        axiosClient.get("/patients").catch(() => undefined),
-      ]);
       onRegistered();
       onClose();
     } catch (requestError) {
@@ -211,6 +208,7 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
                 <label className="col-span-4 block text-xs font-medium text-slate-700"><span className="mb-1 block">Gender</span><select value={patient.gender} onChange={(event) => setPatient((p) => ({ ...p, gender: event.target.value as PatientData["gender"] }))} className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 transition focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/15"><option value="">Select gender</option><option value="MALE">Male</option><option value="FEMALE">Female</option><option value="OTHER">Other</option></select></label>
               </div>
               <label className="block text-xs font-medium text-slate-700"><span className="mb-1 block">Residential Address</span><textarea rows={2} value={patient.address} onChange={(event) => setPatient((p) => ({ ...p, address: event.target.value }))} className="w-full resize-none rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 transition focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/15" /></label>
+              <label className="block text-xs font-medium text-slate-700"><span className="mb-1 flex items-center justify-between"><span>Patient Email</span><span className="font-normal text-slate-400">Optional · used for documents and notices</span></span><input type="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="patient@example.com" className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 transition focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/15" /></label>
               {error && <p className="text-sm text-red-600">{error}</p>}
             </div>
           </div>

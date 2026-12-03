@@ -8,6 +8,16 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(16, "JWT_SECRET must be at least 16 characters"),
   JWT_EXPIRES_IN: z.string().default("8h"),
   CLIENT_ORIGIN: z.string().url().default("http://localhost:5173"),
+  // Gmail is optional: the app works with manual uploads while these are blank.
+  GMAIL_CLIENT_ID: z.string().trim().default(""),
+  GMAIL_CLIENT_SECRET: z.string().trim().default(""),
+  GMAIL_REDIRECT_URI: z.string().trim().default(""),
+  GMAIL_REFRESH_TOKEN: z.string().trim().default(""),
+  GMAIL_USER_EMAIL: z.string().trim().toLowerCase().default(""),
+  GMAIL_PUBSUB_TOPIC: z.string().trim().default(""),
+  GMAIL_WEBHOOK_TOKEN: z.string().trim().default(""),
+  GMAIL_ALLOW_DEMO_USERS: z.string().trim().toLowerCase().default(""),
+  GMAIL_ALLOWED_USERS: z.string().trim().toLowerCase().default(""),
 }).superRefine((values, context) => {
   if (values.NODE_ENV === "production" && values.JWT_SECRET.length < 32) {
     context.addIssue({
