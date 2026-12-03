@@ -19,6 +19,7 @@ import { UserRole } from "../../types/workflow.types";
 import { recordAuditEvent } from "../audit/audit.service";
 import { canEditStage } from "../journeys/journey.state";
 import type { StageNumber } from "../journeys/journey.types";
+import { consentPage, escapeHtml } from "../shared/consentPage";
 import { gmailAccess } from "./gmail.access";
 import { canStartGmailConsent, gmailScopes, isGmailConfigured, mailGateway, oauthClient } from "./gmail.client";
 import { assignUnmatched, renewWatch, syncMailbox } from "./gmail.sync";
@@ -65,40 +66,30 @@ export function authUrl(req: Request, res: Response): void {
   });
 }
 
-const escapeHtml = (value: string): string =>
-  value.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
-
-function page(res: Response, status: number, title: string, body: string): void {
-  res.status(status)
-    .set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'" })
-    .type("html")
-    .send(`<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font-family:sans-serif;max-width:42rem;margin:3rem auto;padding:0 1rem"><h1>${title}</h1>${body}</body>`);
-}
-
 /** Google redirects here after consent. The signed state proves that an administrator started it. */
 export async function oauthCallback(req: Request, res: Response): Promise<void> {
   try {
     const payload = jwt.verify(String(req.query.state ?? ""), env.JWT_SECRET);
     if (typeof payload === "string" || payload.purpose !== "gmail-consent") throw new Error("Unexpected state");
   } catch {
-    page(res, 400, "Link expired", "<p>Start the Gmail connection again from Settings.</p>");
+    consentPage(res, 400, "Link expired", "<p>Start the Gmail connection again from Settings.</p>");
     return;
   }
   const code = typeof req.query.code === "string" ? req.query.code : "";
   if (!code) {
-    page(res, 400, "Gmail not connected", "<p>Google did not return an authorization code.</p>");
+    consentPage(res, 400, "Gmail not connected", "<p>Google did not return an authorization code.</p>");
     return;
   }
   try {
     const { tokens } = await oauthClient().getToken(code);
     if (!tokens.refresh_token) {
-      page(res, 400, "No refresh token received", "<p>Remove the app's access in your Google account, then connect again.</p>");
+      consentPage(res, 400, "No refresh token received", "<p>Remove the app's access in your Google account, then connect again.</p>");
       return;
     }
-    page(res, 200, "Gmail authorised", `<p>Copy this value into <code>GMAIL_REFRESH_TOKEN</code> in the backend environment, then restart or redeploy. It is shown only once and is not stored by the app.</p><textarea readonly rows="4" style="width:100%">${escapeHtml(tokens.refresh_token)}</textarea>`);
+    consentPage(res, 200, "Gmail authorised", `<p>Copy this value into <code>GMAIL_REFRESH_TOKEN</code> in the backend environment, then restart or redeploy. It is shown only once and is not stored by the app.</p><textarea readonly rows="4" style="width:100%">${escapeHtml(tokens.refresh_token)}</textarea>`);
   } catch (error) {
     console.error("Gmail consent failed", error instanceof Error ? error.message : error);
-    page(res, 502, "Gmail not connected", "<p>Google rejected the authorization. Check the client ID, secret and redirect URI.</p>");
+    consentPage(res, 502, "Gmail not connected", "<p>Google rejected the authorization. Check the client ID, secret and redirect URI.</p>");
   }
 }
 

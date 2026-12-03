@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pulse Track Technical Architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme:light;
+  --bg:#f7f4f8; --surface:#ffffff; --ink:#241629; --muted:#6a5a6e; --line:#e4d9e6;
+  --web:#2563b8; --web-soft:#eaf1fc;
+  --ins:#9b2f7d; --ins-soft:#f8eaf4;
+  --crm:#0b7a87; --crm-soft:#e2f4f6;
+  --pay:#5b45b0; --pay-soft:#eeebfa;
+  --data:#1c7c4d; --data-soft:#e6f5ec;
+  --svc:#8f5600; --svc-soft:#fdf2e2;
+  --red:#b3261e; --red-soft:#fcebea;
+  --off:#7d6f82; --off-soft:#f1edf2;
+  --ppl:#5d4f63; --ppl-soft:#efeaf0;
+  --jc:var(--web); --jc-soft:var(--web-soft);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.6 "Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:1320px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:40px;
+  padding:32px max(20px,env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
+h1{font-size:clamp(28px,4vw,40px);font-weight:800;letter-spacing:-.03em;line-height:1.12;margin:6px 0 10px}
+h2{font-size:24px;font-weight:800;letter-spacing:-.015em;margin:2px 0 8px}
+h3{font-size:16px;font-weight:700;margin:0 0 10px}
+p{max-width:72ch;margin:0 0 10px}
+.eyebrow{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.12em;color:var(--ins)}
+.lede{font-size:17px;color:var(--muted)}
+.muted{color:var(--muted)}
+.mono,code{font-family:"JetBrains Mono",ui-monospace,Consolas,monospace;font-size:.87em;overflow-wrap:anywhere}
+.notice{margin-top:12px;border:1px solid var(--line);border-left:5px solid var(--svc);background:var(--surface);border-radius:12px;padding:12px 16px;max-width:900px}
+.notice p{margin:0}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:16px;font-size:13px;font-weight:600}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+.legend i{width:26px;height:0;border-top:3px solid currentColor;display:inline-block}
+.legend i.dash{border-top-style:dashed}
+.legend b{color:var(--ink);font-weight:600}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+
+.player{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.pills,.controls{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;color:inherit;cursor:pointer}
+.pill{display:inline-flex;align-items:center;gap:8px;background:var(--surface);border:1.5px solid var(--line);border-radius:999px;padding:7px 15px;font-size:13.5px;font-weight:600}
+.pill .sw{width:9px;height:9px;border-radius:50%;flex:none}
+.pill[aria-pressed="true"]{background:var(--jc-soft);border-color:var(--jc)}
+.ctl{background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:7px 14px;font-size:13.5px;font-weight:600}
+.ctl.primary{background:var(--ink);border-color:var(--ink);color:#fff;min-width:88px}
+.pill:focus-visible,.ctl:focus-visible,.steps button:focus-visible{outline:3px solid var(--web);outline-offset:2px}
+.caption{background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--jc);border-radius:12px;padding:13px 18px;min-height:104px}
+.caption .num{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--jc)}
+.caption .ttl{font-size:17px;font-weight:700}
+.caption .desc{color:var(--muted);margin:0;max-width:100ch}
+.caption.in{animation:capIn .35s ease both}
+@keyframes capIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.bar{height:4px;border-radius:4px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;width:100%;background:var(--jc);transform:scaleX(0);transform-origin:left}
+
+.canvas{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow-x:auto;padding:8px}
+.canvas svg{display:block;width:100%;min-width:1180px;height:auto;font-family:"Plus Jakarta Sans",system-ui,sans-serif}
+.t1{font-size:15px;font-weight:700;fill:var(--ink)}
+.t2{font-size:12px;fill:var(--muted)}
+.t3{font-size:12px;font-weight:600;fill:var(--ink)}
+.tm{font-size:11px;font-family:"JetBrains Mono",ui-monospace,Consolas,monospace;fill:var(--muted)}
+.tg{font-size:10.5px;font-weight:800;letter-spacing:.09em;fill:var(--data)}
+.tred{font-size:14px;font-weight:700;fill:var(--red)}
+.toff{font-size:12px;fill:var(--off)}
+.node{cursor:pointer;transform-box:fill-box;transform-origin:center;transition:opacity .35s,transform .35s cubic-bezier(.3,1.5,.5,1)}
+.node rect{stroke-width:1.6;transition:stroke-width .2s}
+.node:hover rect{stroke-width:2.4}
+.node:focus{outline:none}
+.node:focus-visible rect{stroke:var(--web);stroke-width:4}
+.n-web rect{fill:var(--web-soft);stroke:var(--web)}
+.n-crm rect{fill:var(--crm-soft);stroke:var(--crm)}
+.n-data rect{fill:var(--data-soft);stroke:var(--data)}
+.n-svc rect{fill:var(--svc-soft);stroke:var(--svc)}
+.n-ppl rect{fill:#fff;stroke:var(--ppl)}
+.n-dest rect{fill:#fff;stroke:var(--ins)}
+.n-off rect{fill:#fff;stroke:var(--off);stroke-dasharray:6 4}
+.n-red rect{fill:var(--red-soft);stroke:var(--red);stroke-dasharray:6 4}
+.n-tag rect{fill:var(--ink);stroke:var(--ink)}
+.n-tag text{fill:#fff;font-size:11px;font-weight:700}
+.host{fill:none;stroke:var(--ppl);stroke-width:1.3;stroke-dasharray:2 5;stroke-linecap:round}
+.edge{fill:none;stroke-width:1.8;transition:opacity .35s,stroke-width .2s}
+.ed-web{stroke:var(--web)} .ed-ins{stroke:var(--ins)} .ed-crm{stroke:var(--crm)} .ed-data{stroke:var(--data)}
+.ed-svc{stroke:var(--svc)} .ed-ppl{stroke:var(--ppl)} .ed-off{stroke:var(--off);stroke-dasharray:6 5} .ed-red{stroke:var(--red);stroke-dasharray:6 5}
+.el{font-size:11px;font-weight:700;transition:opacity .35s;paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}
+.el-web{fill:var(--web)} .el-ins{fill:var(--ins)} .el-data{fill:var(--data)} .el-svc{fill:var(--svc)} .el-off{fill:var(--off)} .el-red{fill:var(--red)}
+.focus .node{opacity:.25}
+.focus .edge,.focus .el{opacity:.12}
+.focus .node.n-tag{opacity:1}
+.focus .node.seen{opacity:.62}
+.focus .edge.seen,.focus .el.seen{opacity:.5}
+.focus .node.on,.focus .node.picked{opacity:1}
+.focus .node.on{transform:scale(1.035)}
+.focus .node.on rect{stroke-width:3}
+.focus .edge.on{opacity:1;stroke-width:3.5}
+.focus .el.on{opacity:1}
+.node.picked rect{stroke-width:3.6}
+.trail{fill:none;stroke:var(--jc);stroke-width:5;stroke-linecap:round;opacity:.85}
+.dot{fill:var(--jc);stroke:#fff;stroke-width:2;pointer-events:none}
+.dot-ring{fill:none;stroke:var(--jc);stroke-width:2.5;opacity:0;pointer-events:none}
+.tail{fill:var(--jc);pointer-events:none}
+.amb{pointer-events:none}
+
+.duo,.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.steps{list-style:none;margin:0;padding:0;counter-reset:s;display:grid;gap:4px}
+.steps li{counter-increment:s}
+.steps button{display:flex;gap:12px;width:100%;text-align:left;background:none;border:0;border-radius:10px;padding:8px 10px}
+.steps button::before{content:counter(s);flex:none;width:26px;height:26px;border-radius:50%;border:1.5px solid var(--jc);color:var(--jc);font-size:12px;font-weight:700;display:grid;place-items:center;margin-top:1px}
+.steps b{display:block;font-size:14px;line-height:1.35}
+.steps small{display:block;color:var(--muted);font-size:13px;line-height:1.45}
+.steps button[aria-current="step"]{background:var(--jc-soft)}
+.steps button[aria-current="step"]::before{background:var(--jc);color:#fff}
+.details{align-self:start;position:sticky;top:calc(12px + env(safe-area-inset-top))}
+.details .kind{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.details h3{font-size:19px;margin:2px 0 8px}
+.details ul{margin:0;padding-left:18px;display:grid;gap:6px}
+.hint{font-size:13px;color:var(--muted);margin:14px 0 0}
+.table-wrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+table{width:100%;min-width:760px;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:10px 14px;border-bottom:1px solid var(--line)}
+th{font-size:11.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+tr:last-child td{border-bottom:0}
+.st{display:inline-block;white-space:nowrap;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;border:1px solid transparent}
+.st.live{background:var(--data-soft);color:#156039}
+.st.new{background:var(--svc-soft);color:var(--svc)}
+.st.off{background:var(--off-soft);color:#5f5363;border-color:var(--off);border-style:dashed}
+.st.gone{background:var(--red-soft);color:var(--red);border-color:var(--red);border-style:dashed}
+.card ul{margin:0;padding-left:18px;display:grid;gap:7px}
+.envlist{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.envlist code{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:2px 8px;font-size:12px}
+footer{font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:16px}
+@media (max-width:860px){.duo,.two{grid-template-columns:minmax(0,1fr)}.details{position:static}}
+@media (prefers-reduced-motion:reduce){
+  .node,.edge,.el{transition:none}
+  .focus .node.on{transform:none}
+  .caption.in{animation:none}
+}
+</style>
+</head>
+<body>
+<main class="wrap">
+
+<header>
+  <div class="eyebrow">Pulse Track · Engineering</div>
+  <h1>Pulse Track technical architecture</h1>
+  <p class="lede">Pulse Track follows a hospital's cashless insurance claim from patient documents to final collection, using one web app, one API, a Postgres database and the hospital's Gmail mailbox. Pick a journey to watch a request move through the system step by step, or click any box for its full details.</p>
+  <div class="notice"><p><b>Which version this is:</b> the code in the working copy on 3 December 2026, which is not yet pushed. The live site at <span class="mono">pulsetrack-mu.vercel.app</span> still runs the earlier version: the six-stage journey and Gmail are not on it.</p></div>
+  <div class="legend" aria-label="Legend">
+    <span style="color:var(--web)"><i></i><b>Web app and API</b></span>
+    <span style="color:var(--ins)"><i></i><b>Hospital email</b></span>
+    <span style="color:var(--data)"><i></i><b>Database</b></span>
+    <span style="color:var(--svc)"><i></i><b>Outside services</b></span>
+    <span style="color:var(--ppl)"><i></i><b>People</b></span>
+    <span style="color:var(--off)"><i class="dash"></i><b>Built, not connected</b></span>
+    <span style="color:var(--red)"><i class="dash"></i><b>Removed</b></span>
+  </div>
+</header>
+
+<section class="player" aria-label="Journey player">
+  <div class="pills" id="pills"></div>
+  <div class="controls">
+    <button type="button" class="ctl primary" id="play">Pause</button>
+    <button type="button" class="ctl" id="prev">Previous step</button>
+    <button type="button" class="ctl" id="next">Next step</button>
+    <button type="button" class="ctl" id="whole">Show whole system</button>
+  </div>
+  <div class="caption" id="caption" aria-live="polite">
+    <div class="num" id="capNum"></div>
+    <div class="ttl" id="capTitle"></div>
+    <p class="desc" id="capDesc"></p>
+  </div>
+  <div class="bar" aria-hidden="true"><i id="bar"></i></div>
+
+  <div class="canvas">
+  <svg id="map" viewBox="0 0 1340 780" role="img" aria-label="Hospital staff in four roles use one React web app, which reads uploaded documents inside the browser. The app calls an Express API that runs as a single Vercel function and stores records, documents and email in Postgres on Neon. The API reads and sends mail through the Gmail API, which exchanges messages with hospital records, insurer claim teams and patients. Gmail is built but not yet on the live site, push notifications are not configured, and nothing runs on a schedule. MongoDB and the older two-track journey screens have been removed.">
+    <defs>
+      <marker id="a-web" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2563b8"/></marker>
+      <marker id="a-ins" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#9b2f7d"/></marker>
+      <marker id="a-data" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1c7c4d"/></marker>
+      <marker id="a-svc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8f5600"/></marker>
+      <marker id="a-ppl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5d4f63"/></marker>
+      <marker id="a-off" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7d6f82"/></marker>
+      <marker id="a-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b3261e"/></marker>
+    </defs>
+
+    <!-- hosting boundaries -->
+    <rect class="host" x="197" y="64" width="665" height="366" rx="16"/>
+    <rect class="host" x="468" y="444" width="414" height="241" rx="16"/>
+    <rect class="host" x="903" y="132" width="275" height="372" rx="16"/>
+
+    <!-- edges -->
+    <path id="e_front_web" data-a="front" data-b="web" class="edge ed-ppl" marker-end="url(#a-ppl)" d="M170 244H210"/>
+    <path id="e_clin_web" data-a="clin" data-b="web" class="edge ed-ppl" marker-end="url(#a-ppl)" d="M170 294H210"/>
+    <path id="e_tpa_web" data-a="tpa" data-b="web" class="edge ed-ppl" marker-end="url(#a-ppl)" d="M170 344H210"/>
+    <path id="e_admin_web" data-a="admin" data-b="web" class="edge ed-ppl" marker-end="url(#a-ppl)" d="M170 394H210"/>
+    <path id="e_web_ocr" data-a="web" data-b="ocr" class="edge ed-web" marker-end="url(#a-web)" d="M320 220V196"/>
+    <path id="e_ocr_cdn" data-a="ocr" data-b="cdn" class="edge ed-svc" marker-end="url(#a-svc)" d="M320 92V38H1040V58"/>
+    <path id="e_web_api" data-a="web" data-b="api" class="edge ed-web" marker-start="url(#a-web)" marker-end="url(#a-web)" d="M430 315H480"/>
+    <path id="e_api_db" data-a="api" data-b="db" class="edge ed-data" marker-start="url(#a-data)" marker-end="url(#a-data)" d="M650 420V460"/>
+    <path id="e_api_gauth" data-a="api" data-b="gauth" class="edge ed-svc" marker-start="url(#a-svc)" marker-end="url(#a-svc)" d="M840 178H915"/>
+    <path id="e_api_gmail" data-a="api" data-b="gmail" class="edge ed-ins" marker-start="url(#a-ins)" marker-end="url(#a-ins)" d="M840 300H915"/>
+    <path id="e_gmail_pubsub" data-a="gmail" data-b="pubsub" class="edge ed-off" marker-end="url(#a-off)" d="M1040 390V420"/>
+    <path id="e_pubsub_api" data-a="pubsub" data-b="api" class="edge ed-off" marker-end="url(#a-off)" d="M915 456C878 456 882 396 840 396"/>
+    <path id="e_gmail_hosp" data-a="gmail" data-b="hosp" class="edge ed-ins" marker-start="url(#a-ins)" marker-end="url(#a-ins)" d="M1165 255C1182 255 1178 228 1195 228"/>
+    <path id="e_gmail_ins" data-a="gmail" data-b="ins" class="edge ed-ins" marker-start="url(#a-ins)" marker-end="url(#a-ins)" d="M1165 312H1195"/>
+    <path id="e_gmail_pat" data-a="gmail" data-b="pat" class="edge ed-ins" marker-start="url(#a-ins)" marker-end="url(#a-ins)" d="M1165 369C1182 369 1178 396 1195 396"/>
+    <path id="e_oldui_web" data-a="oldui" data-b="web" class="edge ed-red" marker-end="url(#a-red)" d="M320 548V420"/>
+    <path id="e_mongo_db" data-a="mongo" data-b="db" class="edge ed-red" marker-end="url(#a-red)" d="M675 704V675"/>
+
+    <!-- edge labels -->
+    <text class="el el-web" data-e="e_web_ocr" x="330" y="212">reads files</text>
+    <text class="el el-svc" data-e="e_ocr_cdn" x="560" y="30">engine + language data</text>
+    <text class="el el-web" data-e="e_web_api" x="436" y="306">/api/*</text>
+    <text class="el el-data" data-e="e_api_db" x="660" y="438">read / write</text>
+    <text class="el el-svc" data-e="e_api_gauth" x="858" y="170">OAuth</text>
+    <text class="el el-ins" data-e="e_api_gmail" x="858" y="291">mail</text>
+    <text class="el el-off" data-e="e_pubsub_api" x="844" y="416">push</text>
+    <text class="el el-red" data-e="e_oldui_web" x="330" y="494">replaced by</text>
+    <text class="el el-red" data-e="e_mongo_db" x="686" y="696">moved</text>
+
+    <!-- people -->
+    <g class="node n-ppl" data-id="front" tabindex="0" role="button" aria-label="Front desk staff: details"><rect x="20" y="222" width="150" height="44" rx="10"/><text class="t1" x="34" y="249">Front desk</text></g>
+    <g class="node n-ppl" data-id="clin" tabindex="0" role="button" aria-label="Clinical staff: details"><rect x="20" y="272" width="150" height="44" rx="10"/><text class="t1" x="34" y="299">Clinical</text></g>
+    <g class="node n-ppl" data-id="tpa" tabindex="0" role="button" aria-label="TPA desk staff: details"><rect x="20" y="322" width="150" height="44" rx="10"/><text class="t1" x="34" y="349">TPA desk</text></g>
+    <g class="node n-ppl" data-id="admin" tabindex="0" role="button" aria-label="Administrator: details"><rect x="20" y="372" width="150" height="44" rx="10"/><text class="t1" x="34" y="399">Admin</text></g>
+
+    <!-- frontend -->
+    <g class="node n-web" data-id="ocr" tabindex="0" role="button" aria-label="Document reading in the browser: details"><rect x="210" y="92" width="220" height="104" rx="12"/>
+      <text class="t1" x="226" y="119">Document reading</text><text class="t2" x="226" y="138">runs inside the browser</text><text class="t3" x="226" y="161">Tesseract.js · PDF.js</text><text class="tm" x="226" y="181">first 5 PDF pages</text></g>
+    <g class="node n-web" data-id="web" tabindex="0" role="button" aria-label="Web app: details"><rect x="210" y="220" width="220" height="200" rx="12"/>
+      <text class="t1" x="226" y="248">Web app</text><text class="t2" x="226" y="267">React 18 · Vite 6 · Tailwind</text>
+      <text class="t3" x="226" y="293">Overview · Claims</text><text class="t3" x="226" y="313">Claim detail · Settings</text><text class="t3" x="226" y="333">Six-stage journey path</text><text class="t3" x="226" y="353">Stage pop-up (1 to 6)</text>
+      <text class="tm" x="226" y="382">refreshes every 15 s</text><text class="tm" x="226" y="399">token in localStorage</text></g>
+    <g class="node n-red" data-id="oldui" tabindex="0" role="button" aria-label="Removed two-track journey screens: details"><rect x="210" y="548" width="220" height="104" rx="12"/>
+      <text class="tred" x="226" y="575">Two-track journey</text><text class="t2" x="226" y="596">old screens, removed</text><text class="t2" x="226" y="615">plus unfinished</text><text class="tm" x="226" y="635">modules/email-sync</text></g>
+
+    <!-- API -->
+    <g class="node n-crm" data-id="api" tabindex="0" role="button" aria-label="Pulse Track API: details"><rect x="480" y="92" width="360" height="328" rx="12"/>
+      <text class="t1" x="498" y="121">Pulse Track API</text><text class="t2" x="498" y="140">Express 4 · TypeScript · one serverless function</text>
+      <text class="t3" x="498" y="172">/api/auth · /api/users</text><text class="t3" x="498" y="194">/api/patients · /api/claims</text><text class="t3" x="498" y="216">/api/journeys: stages, files, actions</text><text class="t3" x="498" y="238">/api/gmail: sync, contacts, consent</text><text class="t3" x="498" y="260">/api/chat · /api/audit</text><text class="t3" x="498" y="282">/api/health</text>
+      <text class="t2" x="498" y="316">JWT sign-in (8 h) · four roles</text><text class="t2" x="498" y="335">Journey state machine · mail matching</text><text class="t2" x="498" y="354">Uploads up to 4 MB</text>
+      <text class="tm" x="498" y="397">api/index.ts → backend/src/app.ts</text></g>
+
+    <!-- database -->
+    <g class="node n-data" data-id="db" tabindex="0" role="button" aria-label="Postgres database: details"><rect x="480" y="460" width="390" height="215" rx="12"/>
+      <text class="t1" x="498" y="488">Postgres database</text><text class="t2" x="498" y="507">Neon · tables created on first connection</text>
+      <text class="tg" x="498" y="537">CLAIMS</text><text class="tm" x="498" y="558">patients</text><text class="tm" x="498" y="577">claim_cases</text><text class="tm" x="498" y="596">journeys</text><text class="tm" x="498" y="615">journey_files</text>
+      <text class="tg" x="620" y="537">EMAIL</text><text class="tm" x="620" y="558">email_messages</text><text class="tm" x="620" y="577">email_contacts</text><text class="tm" x="620" y="596">gmail_state</text>
+      <text class="tg" x="747" y="537">ACCESS, LOG</text><text class="tm" x="747" y="558">hospitals</text><text class="tm" x="747" y="577">users</text><text class="tm" x="747" y="596">audit_logs</text><text class="tm" x="747" y="615">chat_messages</text>
+      <text class="t2" x="498" y="650">Older, read only: claim_files, claim_step_records</text></g>
+    <g class="node n-red" data-id="mongo" tabindex="0" role="button" aria-label="Removed MongoDB database: details"><rect x="480" y="704" width="390" height="56" rx="12"/>
+      <text class="tred" x="498" y="728">MongoDB + Mongoose</text><text class="t2" x="498" y="747">replaced by Postgres on 3 Dec 2026</text></g>
+
+    <!-- outside services -->
+    <g class="node n-svc" data-id="cdn" tabindex="0" role="button" aria-label="jsDelivr content network: details"><rect x="915" y="58" width="250" height="54" rx="10"/>
+      <text class="t1" x="930" y="81">jsDelivr CDN</text><text class="t2" x="930" y="100">recognition engine downloads</text></g>
+    <g class="node n-svc" data-id="gauth" tabindex="0" role="button" aria-label="Google sign-in consent: details"><rect x="915" y="150" width="250" height="56" rx="10"/>
+      <text class="t1" x="930" y="173">Google OAuth</text><text class="t2" x="930" y="193">one-time mailbox consent</text></g>
+    <g class="node n-off" data-id="gmail" tabindex="0" role="button" aria-label="Gmail API, built but not on the live site: details"><rect x="915" y="234" width="250" height="156" rx="12"/>
+      <text class="t1" x="930" y="261">Gmail API</text><text class="toff" x="930" y="280">built · not on the live site</text>
+      <text class="t3" x="930" y="306">Hospital mailbox</text><text class="t3" x="930" y="326">Read known senders</text><text class="t3" x="930" y="346">Send on a staff click</text><text class="tm" x="930" y="374">gmail.readonly · gmail.send</text></g>
+    <g class="node n-off" data-id="pubsub" tabindex="0" role="button" aria-label="Google Pub/Sub push, not configured: details"><rect x="915" y="420" width="250" height="72" rx="10"/>
+      <text class="t1" x="930" y="448">Google Pub/Sub</text><text class="toff" x="930" y="470">new-mail push · not configured</text></g>
+
+    <!-- destinations -->
+    <g class="node n-dest" data-id="hosp" tabindex="0" role="button" aria-label="Hospital records inbox: details"><rect x="1195" y="202" width="132" height="52" rx="10"/><text class="t1" x="1207" y="224">Hospital</text><text class="t2" x="1207" y="243">records inbox</text></g>
+    <g class="node n-dest" data-id="ins" tabindex="0" role="button" aria-label="Insurer claims inbox: details"><rect x="1195" y="286" width="132" height="52" rx="10"/><text class="t1" x="1207" y="308">Insurer</text><text class="t2" x="1207" y="327">claims team</text></g>
+    <g class="node n-dest" data-id="pat" tabindex="0" role="button" aria-label="Patient inbox: details"><rect x="1195" y="370" width="132" height="52" rx="10"/><text class="t1" x="1207" y="392">Patient</text><text class="t2" x="1207" y="411">own email</text></g>
+
+    <!-- schedulers and delivery -->
+    <g class="node n-off" data-id="sched" tabindex="0" role="button" aria-label="Schedulers, none: details"><rect x="915" y="548" width="412" height="76" rx="12"/>
+      <text class="t1" x="933" y="577">Schedulers: none</text><text class="toff" x="933" y="598">No cron job or worker. Mail is read when someone asks.</text></g>
+    <g class="node n-svc" data-id="github" tabindex="0" role="button" aria-label="GitHub repository: details"><rect x="915" y="648" width="412" height="76" rx="12"/>
+      <text class="t1" x="933" y="677">GitHub repository (public)</text><text class="t2" x="933" y="698">source code · branch main</text></g>
+
+    <!-- hosting tags -->
+    <g class="node n-tag" data-id="h_vercel" tabindex="0" role="button" aria-label="Vercel hosting: details"><rect x="630" y="54" width="190" height="21" rx="6"/><text x="642" y="69">▲ Vercel · one project</text></g>
+    <g class="node n-tag" data-id="h_neon" tabindex="0" role="button" aria-label="Neon hosting: details"><rect x="482" y="434" width="120" height="21" rx="6"/><text x="494" y="449">Neon · Postgres</text></g>
+    <g class="node n-tag" data-id="h_google" tabindex="0" role="button" aria-label="Google Cloud: details"><rect x="915" y="121" width="110" height="21" rx="6"/><text x="927" y="136">Google Cloud</text></g>
+
+    <circle id="ring" class="dot-ring" cx="-50" cy="-50" r="12"/>
+    <circle id="dot" class="dot" cx="-50" cy="-50" r="6.5"/>
+  </svg>
+  </div>
+</section>
+
+<section class="duo">
+  <div class="card">
+    <h3 id="stepsTitle"></h3>
+    <ol class="steps" id="steps"></ol>
+  </div>
+  <div class="card details" aria-live="polite">
+    <div class="kind" id="dKind"></div>
+    <h3 id="dTitle"></h3>
+    <ul id="dList"></ul>
+    <p class="hint">Click any box in the diagram to see its details.</p>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">Email</div>
+  <h2>Who gets which email</h2>
+  <p>All mail goes out through the <b>Gmail API</b> from one hospital mailbox, set by <span class="mono">GMAIL_USER_EMAIL</span>. New messages carry a journey reference such as <span class="mono">PT-1A2B3C4D</span> in its subject.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Email</th><th>Sent when</th><th>Goes to</th><th>Setting</th></tr></thead>
+    <tbody>
+      <tr><td><b>Document request</b></td><td>Automatically when a patient is registered, or by button on stage 2</td><td>The hospital records address</td><td>Settings → email addresses (<span class="mono">email_contacts</span>)</td></tr>
+      <tr><td><b>Claim submission</b>, with documents</td><td>Staff click <b>Submit Claim to Insurer</b> on stage 3</td><td>The insurer's claim address (editable before sending)</td><td>Settings → email addresses</td></tr>
+      <tr><td><b>Query reply</b>, in the same thread</td><td>Staff click <b>Send Query Reply</b> on stage 3</td><td>The insurer the claim was sent to</td><td>Saved on the journey</td></tr>
+      <tr><td><b>Denial notice</b> with the amount payable</td><td>Staff click <b>Notify Patient of Denial</b> on stage 5</td><td>The patient</td><td>Patient email on the patient record or journey</td></tr>
+    </tbody>
+  </table></div>
+  <p class="muted" style="margin-top:10px">Hospital and insurer addresses are changed by an admin in <b>Settings</b>; no redeploy is needed. Changing the sending mailbox means updating <span class="mono">GMAIL_USER_EMAIL</span> and <span class="mono">GMAIL_REFRESH_TOKEN</span> in the backend environment, then redeploying.</p>
+</section>
+
+<section>
+  <div class="eyebrow">Inventory</div>
+  <h2>Every component</h2>
+  <p>“Live” means it is part of the deployed site today. “Not deployed yet” means it exists only in the unpushed code.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Component</th><th>What it is</th><th>Tech</th><th>Hosting</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Front desk, clinical, TPA desk, admin</td><td>Four staff roles</td><td>Role stored in <span class="mono">users</span></td><td>People</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Hospital records, insurer, patient</td><td>Email correspondents; no login</td><td>Email</td><td>Their own mail</td><td><span class="st off">Not connected</span></td></tr>
+      <tr><td>Web app</td><td>Single-page app for staff</td><td>React 18.3, Vite 6.4, Tailwind 3.4, React Router 6, Axios</td><td>Vercel (static files)</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Six-stage journey path and pop-up</td><td>The claim workflow screens</td><td><span class="mono">components/journey</span></td><td>Part of the web app</td><td><span class="st new">Not deployed yet</span></td></tr>
+      <tr><td>Document reading</td><td>Pulls text and fields from uploads</td><td>Tesseract.js 7, PDF.js 4.10</td><td>The staff member's browser</td><td><span class="st live">Live</span> ID card reading only; PDF and stage reading not deployed yet</td></tr>
+      <tr><td>Pulse Track API</td><td>All business rules</td><td>Express 4.22, TypeScript 5.9, Zod, Multer, bcryptjs</td><td>One Vercel function</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Journey engine</td><td>Stage states and staff actions</td><td><span class="mono">modules/journeys</span></td><td>Inside the API</td><td><span class="st new">Not deployed yet</span></td></tr>
+      <tr><td>Case chat</td><td>Notes between staff on a claim, polled every 4 s</td><td><span class="mono">/api/chat</span></td><td>Inside the API</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Audit trail</td><td>Who did what on a claim</td><td><span class="mono">audit_logs</span></td><td>API and database</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Postgres database</td><td>Records, documents and mail</td><td><span class="mono">pg</span> 8, JSONB, bytea</td><td>Neon</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>jsDelivr CDN</td><td>Serves the recognition engine and English data</td><td>Library default</td><td>jsDelivr</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Gmail API</td><td>Reads and sends hospital mail</td><td><span class="mono">@googleapis/gmail</span> 22</td><td>Google</td><td><span class="st off">Not connected</span></td></tr>
+      <tr><td>Google OAuth</td><td>One-time consent that yields a refresh token</td><td>OAuth 2.0 web client</td><td>Google</td><td><span class="st off">Not connected</span></td></tr>
+      <tr><td>Pub/Sub push</td><td>Tells the API that mail arrived</td><td><span class="mono">POST /api/gmail/webhook</span></td><td>Google</td><td><span class="st off">Not connected</span></td></tr>
+      <tr><td>Schedulers</td><td>None exist</td><td>No cron configuration in the repo</td><td>—</td><td><span class="st off">Not connected</span></td></tr>
+      <tr><td>GitHub repository</td><td>Source code, public</td><td>Git, branch <span class="mono">main</span></td><td>GitHub</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Demo accounts</td><td>Four sample logins, created when the database has no users</td><td><span class="mono">demoSeed.service.ts</span></td><td>Database</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>MongoDB + Mongoose</td><td>The first database</td><td>Removed in commit <span class="mono">57a9e54</span></td><td>—</td><td><span class="st gone">Removed</span></td></tr>
+      <tr><td>Two-track journey screens</td><td>16-step hospital and insurer maps</td><td>Replaced by six stages</td><td>Still on the live site until the push</td><td><span class="st gone">Removed in code</span></td></tr>
+      <tr><td>Email-sync and dashboard modules</td><td>Unimplemented IMAP/SMTP stubs and an old dashboard route</td><td>Deleted</td><td>—</td><td><span class="st gone">Removed in code</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <div class="eyebrow">Design decision</div>
+  <h2>One six-stage journey, confirmed by people</h2>
+  <div class="two">
+    <div class="card">
+      <h3>Why</h3>
+      <ul>
+        <li><b>Two parallel maps</b> with 16 steps were replaced by one path: patient documents, hospital documents, insurer reply, claim, denial, collect.</li>
+        <li><b>Email wording is unreliable.</b> A reply saying “not yet approved” must never count as an approval.</li>
+        <li><b>Outbound mail is hard to undo</b>, and it carries patient information.</li>
+        <li><b>Serverless limits</b> rule out long background work and request bodies above 4.5 MB on Vercel.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>How it works now</h3>
+      <ul>
+        <li><b>Stage state is calculated</b> from saved journey data and verified files, not set by hand (<span class="mono">journey.state.ts</span>).</li>
+        <li><b>Keywords only suggest.</b> An operator confirms each insurer decision, and creates the claim from a draft.</li>
+        <li><b>Matching is cautious:</b> email thread, then the reference tag, then details such as policy number. If two patients fit, the mail waits in an unmatched list.</li>
+        <li><b>No double sends:</b> the journey row is locked while mail goes out.</li>
+        <li><b>ID numbers are masked</b> to the last four digits in outgoing text and filenames. Attached images are not altered, so the ID card is attached only if staff tick the box.</li>
+        <li><b>Gmail is optional:</b> every stage also works with manual upload and “mark as done” buttons.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">Configuration</div>
+  <h2>Environment variables (names only)</h2>
+  <div class="two">
+    <div class="card">
+      <h3>API (backend)</h3>
+      <div class="envlist"><code>DATABASE_URL</code><code>JWT_SECRET</code><code>JWT_EXPIRES_IN</code><code>NODE_ENV</code><code>PORT</code><code>VERCEL</code></div>
+      <p class="muted"><span class="mono">JWT_SECRET</span> needs 32 characters in production. <span class="mono">VERCEL</span> is set by the host.</p>
+      <h3>Gmail (backend, all optional)</h3>
+      <div class="envlist"><code>GMAIL_CLIENT_ID</code><code>GMAIL_CLIENT_SECRET</code><code>GMAIL_REDIRECT_URI</code><code>GMAIL_REFRESH_TOKEN</code><code>GMAIL_USER_EMAIL</code><code>GMAIL_PUBSUB_TOPIC</code><code>GMAIL_WEBHOOK_TOKEN</code><code>GMAIL_ALLOW_DEMO_USERS</code><code>GMAIL_ALLOWED_USERS</code></div>
+    </div>
+    <div class="card">
+      <h3>Web app (frontend)</h3>
+      <div class="envlist"><code>VITE_API_URL</code></div>
+      <p class="muted">Optional. Without it the app calls <span class="mono">/api</span> on its own address; in development Vite forwards that to port 5000.</p>
+      <h3>To delete</h3>
+      <div class="envlist"><code>MONGO_URI</code><code>MONGODB_URI</code><code>CLIENT_ORIGIN</code><code>CLIENT_URL</code></div>
+      <p class="muted">The Mongo names remain in local environment files but no code reads them. The two client names are parsed, but nothing uses the value.</p>
+    </div>
+  </div>
+</section>
+
+<footer>Taken from the <span class="mono">pulse_Track</span> repository (working copy on top of commit <span class="mono">bf7d7d1</span>), its <span class="mono">vercel.json</span>, environment variable names and git history, and a status check of the live site, on 3 December 2026. Vercel dashboard settings and the Neon plan were not inspected.</footer>
+</main>
+
+<script>
+(function () {
+"use strict";
+
+var COLORS = {
+  web: ["var(--web)", "var(--web-soft)"],
+  ins: ["var(--ins)", "var(--ins-soft)"],
+  crm: ["var(--crm)", "var(--crm-soft)"],
+  pay: ["var(--pay)", "var(--pay-soft)"],
+  svc: ["var(--svc)", "var(--svc-soft)"]
+};
+var EDGE_COLORS = { web: "#2563b8", ins: "#9b2f7d", data: "#1c7c4d", svc: "#8f5600", ppl: "#5d4f63" };
+
+function m(s) { return '<span class="mono">' + s + "</span>"; }
+
+var NODES = {
+  front: { kind: "People", title: "Front desk", items: ["<b>Registers patients</b> and can create claims.", "Works on <b>stage 1</b> (patient documents), <b>stage 2</b> (hospital documents) and <b>stage 6</b> (collection).", "Can view every other stage but not change it.", "Role name in code: " + m("FRONT_DESK") + "."] },
+  clin: { kind: "People", title: "Clinical staff", items: ["Work on <b>stage 2</b>: diagnosis reports, clinical notes and the itemized bill.", "<b>View only</b> on all other stages.", "Cannot create claims.", "Role name in code: " + m("CLINICAL") + "."] },
+  tpa: { kind: "People", title: "TPA desk", items: ["<b>Runs the insurer side</b>: stages 1 to 6.", "The only non-admin role for <b>stages 3, 4 and 5</b>.", "Confirms insurer decisions and sends claim mail.", "Role name in code: " + m("TPA_DESK") + "."] },
+  admin: { kind: "People", title: "Admin", items: ["<b>Can edit every stage.</b>", "<b>Approves new accounts</b> through " + m("PATCH /api/users/:id/status") + ".", "Connects Gmail and manages hospital and insurer addresses in <b>Settings</b>.", "Anyone may request any role at sign-up; the account stays <b>pending</b> until an admin approves it."] },
+  web: { kind: "Frontend", title: "Web app", items: ["<b>React 18 single-page app</b> built with Vite and styled with Tailwind.", "Screens: " + m("/") + ", " + m("/claims") + ", " + m("/claims/:id") + ", " + m("/settings") + ", " + m("/login") + ", " + m("/register") + ".", "<b>Sign-in token</b> is kept in " + m("localStorage") + " and sent as a Bearer header; a 401 returns you to login.", "Journey lists <b>refresh every 15 seconds</b> while the tab is visible.", "Every stage opens a <b>side-by-side pop-up</b>: the document on the left, fields, actions and email thread on the right."] },
+  ocr: { kind: "Frontend", title: "Document reading", items: ["<b>Runs in the browser</b>, so recognition needs no server.", "<b>Digital PDFs</b> are read from their text layer; scanned pages use Tesseract. At most <b>5 pages</b>.", "Aadhaar cards get extra passes, and a number found without other card signs must pass its <b>check digit</b>.", "Photos over <b>4 MB</b> are compressed before upload; the original is what gets read.", "Results only <b>pre-fill fields</b>. A person checks and saves them.", "The live site reads <b>ID cards at registration</b>; PDF and stage-document reading arrive with the push."] },
+  oldui: { kind: "Removed", title: "Two-track journey screens", items: ["<b>Was:</b> separate hospital TPA desk and insurer maps with 16 steps.", "<b>Why it went:</b> replaced by one clickable six-stage path.", "<b>Also deleted:</b> unimplemented " + m("modules/email-sync") + " stubs and an old dashboard route.", "<b>Old data stays readable:</b> earlier claim documents and step records are imported onto journeys.", "Still what the <b>live site</b> shows until the new code is pushed."] },
+  api: { kind: "Backend", title: "Pulse Track API", items: ["<b>Express app in TypeScript</b>, wrapped by " + m("api/index.ts") + " as one Vercel function; " + m("server.ts") + " runs it locally on port 5000.", "<b>Sign-in:</b> bcrypt password check, then a JWT valid for " + m("JWT_EXPIRES_IN") + " (default 8 hours). Each request also checks the user is still active.", "<b>Permissions:</b> role checks on routes and on each journey stage; every record is scoped to the hospital.", "<b>Validation:</b> Zod schemas; uploads limited to 4 MB PDF or image files.", "<b>Journey routes:</b> list, detail, upload, verify, save fields, and actions such as " + m("submitInsurer") + ".", "<b>Gmail calls</b> time out after 20 seconds."] },
+  db: { kind: "Data store", title: "Postgres on Neon", items: ["<b>Tables are created automatically</b> on the first connection, behind a database lock so two cold starts cannot collide.", "<b>Documents live in the database</b> as binary columns.", "<b>" + m("journeys") + "</b> holds one row per claim, plus one per registered patient with no claim yet.", "<b>Removed files are only marked</b> with " + m("removed_at") + ", so nothing received is lost.", "<b>Connection pool:</b> 3 on Vercel, 10 locally, with a 10 second connect timeout.", "Size and plan: <b>unconfirmed</b>."] },
+  mongo: { kind: "Removed", title: "MongoDB + Mongoose", items: ["<b>Was:</b> the first database.", "<b>Replaced by:</b> Postgres on Neon, using the " + m("pg") + " driver and repository modules.", "<b>When:</b> 3 December 2026, commit " + m("57a9e54") + ".", "<b>Leftover:</b> " + m("MONGO_URI") + " and " + m("MONGODB_URI") + " are still in local environment files."] },
+  cdn: { kind: "Outside service", title: "jsDelivr CDN", items: ["<b>Tesseract.js downloads</b> its worker, engine and English language data from here, which is the library's default.", "<b>If it is unreachable</b>, automatic reading fails and staff type the details.", "No setting in the repo changes the address."] },
+  gauth: { kind: "Outside service", title: "Google OAuth", items: ["<b>Used once</b> to let the app use the hospital mailbox.", "An admin starts it at " + m("GET /api/gmail/auth-url") + "; the signed state expires in <b>10 minutes</b>.", "Google returns to " + m("GET /api/gmail/callback") + ", which shows the refresh token and does not store it.", "<b>Settings:</b> " + m("GMAIL_CLIENT_ID") + ", " + m("GMAIL_CLIENT_SECRET") + ", " + m("GMAIL_REDIRECT_URI") + ".", "Apps left in Google's <b>testing</b> mode usually need reconnecting about every 7 days."] },
+  gmail: { kind: "Outside service", title: "Gmail API", items: ["<b>Not on the live site.</b> Built in the unpushed code; local values are filled in, but a working connection is <b>unconfirmed</b>.", "<b>Scopes:</b> " + m("gmail.readonly") + " and " + m("gmail.send") + ".", "<b>One sync</b> reads up to 15 new messages and checks up to 20 open threads, from known senders in the last 30 days.", "<b>Patient search</b> looks for attachments from the patient's address in the last 180 days.", "<b>Attachments</b> over 4 MB are listed but not copied; unsupported or mislabelled files are skipped.", "<b>Demo accounts are blocked</b>; " + m("GMAIL_ALLOWED_USERS") + " can narrow access further."] },
+  pubsub: { kind: "Not connected", title: "Google Pub/Sub push", items: ["<b>Why not connected:</b> " + m("GMAIL_PUBSUB_TOPIC") + " and " + m("GMAIL_WEBHOOK_TOKEN") + " are empty.", "<b>Webhook:</b> " + m("POST /api/gmail/webhook") + " checks the token, then reads the mailbox itself.", "<b>Renewal:</b> a Gmail watch lapses after 7 days; it is renewed during a sync when under 48 hours remain.", "Cannot reach a developer's " + m("localhost") + "."] },
+  hosp: { kind: "Destination", title: "Hospital records inbox", items: ["<b>Receives</b> the document request with the patient's name and a masked ID.", "<b>Sends back</b> diagnosis reports, clinical notes and the itemized bill.", "Its address is saved in <b>Settings</b>. The request is automatic when a suitable address exists."] },
+  ins: { kind: "Destination", title: "Insurer claims team", items: ["<b>Receives</b> the claim packet: verified hospital documents and the verified policy card.", "<b>Replies</b> with an approval, partial approval, query or rejection.", "Replies are matched by <b>thread</b>, reference tag or policy number.", "The government ID card is attached only if staff choose to."] },
+  pat: { kind: "Destination", title: "Patient inbox", items: ["<b>Can send documents</b> to the hospital mailbox from their own address.", "<b>Receives a denial notice</b> with the reason and amount payable, only when staff click send.", "Mail from a patient can only reach <b>their own</b> journey."] },
+  sched: { kind: "Scheduled jobs", title: "Schedulers", items: ["<b>There are none:</b> no Vercel Cron, GitHub Actions or worker in the repo.", "<b>Mail is read</b> when staff click <b>Check Mail</b>, or by push once Pub/Sub is configured.", "Push renewal happens as a side effect of reading mail."] },
+  github: { kind: "Delivery", title: "GitHub repository", items: ["<b>Public repository</b> " + m("Ivyhuts-Digital-Suite/pulse_Track") + ".", "<b>Build:</b> " + m("npm run build") + " compiles both apps; the frontend output is served as static files.", "<b>Never commit secrets:</b> " + m(".env") + " files are ignored by git.", "Automatic deploy on push is <b>unconfirmed</b> from the repo; it is a Vercel dashboard setting."] },
+  h_vercel: { kind: "Hosting", title: "Vercel project", items: ["<b>One project</b> serves both the web app and the API.", m("/api/(.*)") + " goes to the function; every other path serves " + m("index.html") + ".", "<b>No background jobs</b> are configured.", "Request bodies are limited to <b>4.5 MB</b>."] },
+  h_neon: { kind: "Hosting", title: "Neon", items: ["<b>Managed Postgres</b>, reached with " + m("DATABASE_URL") + " over verified TLS.", "The local setup also points at Neon. Whether it is the <b>same database as the live site</b> is unconfirmed.", "If so, local test records appear on the live site."] },
+  h_google: { kind: "Hosting", title: "Google Cloud", items: ["Holds the <b>OAuth client</b>, the Gmail API and, optionally, a Pub/Sub topic.", "Project name and publishing status are <b>unconfirmed</b>."] }
+};
+
+function s(e, n, t, d) { return { e: e, n: n, t: t, d: d }; }
+
+var JOURNEYS = [
+  { id: "register", name: "Register a patient", c: "web", steps: [
+    s("e_front_web", "web", "The front desk registers a patient", "They open Register New Patient and upload the ID card, or type the details."),
+    s("e_web_ocr", "ocr", "The browser reads the card", "Tesseract extracts the name, date of birth and 12-digit ID, which staff can correct."),
+    s("e_ocr_cdn", "cdn", "The reading engine is downloaded", "The worker and English language data come from jsDelivr."),
+    s("e_web_api", "api", "The details reach the API", "POST /api/patients validates them and rejects a duplicate ID."),
+    s("e_api_db", "db", "Patient and journey are saved", "A row goes into patients and a new six-stage row into journeys."),
+    s("e_api_gmail", "gmail", "A hospital request is prepared", "If Gmail, the account and a hospital address are ready, the mail is built with a masked ID; otherwise this is skipped."),
+    s("e_gmail_hosp", "hosp", "The hospital is asked for documents", "It asks for diagnosis reports, clinical notes and the itemized bill."),
+    s("e_web_api", "web", "The dashboard shows the journey", "GET /api/journeys returns the new patient at stage 1.")
+  ] },
+  { id: "intake", name: "Documents arrive by email", c: "ins", steps: [
+    s("e_gmail_hosp", "gmail", "The hospital replies with files", "The reply and its attachments land in the hospital mailbox."),
+    s("e_tpa_web", "web", "Staff click Check Mail", "Nothing runs on a timer, so a person or a configured push starts the read."),
+    s("e_web_api", "api", "The API starts a sync", "POST /api/gmail/sync is refused for demo accounts."),
+    s("e_api_gmail", "gmail", "Known senders are searched", "It reads at most 15 new messages per run and skips ones already stored."),
+    s("e_api_gmail", "api", "Each message is matched", "Thread first, then reference tag and patient details; anything ambiguous goes to the unmatched list."),
+    s("e_api_db", "db", "Files and a draft are stored", "Attachments go to journey_files and, with no claim yet, the journey gets a draft claim."),
+    s("e_web_api", "web", "The draft waits for review", "Stage 2 shows the received documents and the draft diagnosis and bill amount."),
+    s("e_tpa_web", "tpa", "A person confirms the claim", "They verify the documents and create the claim with POST /api/claims.")
+  ] },
+  { id: "claim", name: "Send the claim, answer a query", c: "crm", steps: [
+    s("e_tpa_web", "web", "The TPA desk submits the claim", "On stage 3 they choose the insurer address and claimed amount."),
+    s("e_web_api", "api", "The submit action is requested", "POST /api/journeys/:id/actions/submitInsurer locks the journey row."),
+    s("e_api_db", "db", "Verified documents are checked", "Stages 1 and 2 must be verified and a claim must exist."),
+    s("e_api_gmail", "gmail", "The claim packet is sent", "Verified documents are attached; the ID card only if the box is ticked."),
+    s("e_gmail_ins", "ins", "The insurer receives the claim", "The subject carries the journey reference and the policy number."),
+    s("e_gmail_ins", "gmail", "The insurer asks a question", "Their reply arrives in the same email thread."),
+    s("e_api_gmail", "api", "A sync reads the reply", "Wording is classified as approved, partial, query or rejected."),
+    s("e_api_db", "db", "Only a suggestion is saved", "The insurer state does not change until someone confirms."),
+    s("e_web_api", "api", "An operator confirms the query", "The decide action moves stage 3 to Query raised."),
+    s("e_api_gmail", "gmail", "The answer goes in-thread", "queryReply sends the note and chosen documents, and stage 3 waits again.")
+  ] },
+  { id: "denial", name: "Partial denial to collection", c: "pay", steps: [
+    s("e_tpa_web", "web", "The TPA desk records the decision", "A partial approval needs an amount below the claim and a reason."),
+    s("e_web_api", "api", "The insurer payment is recorded", "recordPayment saves the amount, UTR and payment date for stage 4."),
+    s("e_api_db", "db", "Payment and balance are saved", "The patient balance is the claimed amount minus the approved amount."),
+    s("e_web_api", "api", "Staff send the denial notice", "notifyDenial runs only when someone clicks it on stage 5."),
+    s("e_api_gmail", "gmail", "The notice is composed", "It states the reason and the amount payable, with the ID masked."),
+    s("e_gmail_pat", "pat", "The patient is told what's due", "They are asked to settle directly with the hospital billing desk."),
+    s("e_front_web", "web", "The front desk takes the money", "On stage 6 they enter the amount and receipt number."),
+    s("e_web_api", "api", "The collection is submitted", "markCollected needs a note if less than the balance was collected."),
+    s("e_api_db", "db", "The claim is closed", "claim_cases is marked closed and the action is written to audit_logs.")
+  ] },
+  { id: "connect", name: "Connect the mailbox", c: "svc", steps: [
+    s("e_admin_web", "web", "A non-demo admin opens Settings", "Demo accounts are kept out of the mailbox."),
+    s("e_web_api", "api", "The app asks for a link", "GET /api/gmail/auth-url signs a 10 minute state value."),
+    s("e_api_gauth", "gauth", "Google asks for consent", "The admin signs in with the hospital mailbox and allows read and send."),
+    s("e_api_gauth", "api", "Google returns to the callback", "GET /api/gmail/callback checks the state and exchanges the code."),
+    s(null, "api", "The token is shown once", "Someone copies it into GMAIL_REFRESH_TOKEN and restarts or redeploys."),
+    s("e_gmail_pubsub", "pubsub", "Push can be added later", "A Pub/Sub topic would receive new-mail notices; it is not configured."),
+    s("e_pubsub_api", "api", "Pub/Sub would call the webhook", "POST /api/gmail/webhook checks a secret token before syncing.")
+  ] }
+];
+
+var NS = "http://www.w3.org/2000/svg";
+var $ = function (id) { return document.getElementById(id); };
+var svg = $("map"), dot = $("dot"), ring = $("ring"), bar = $("bar"), caption = $("caption");
+var nodeEls = Array.prototype.slice.call(svg.querySelectorAll(".node"));
+var edgeEls = Array.prototype.slice.call(svg.querySelectorAll(".edge"));
+var labelEls = Array.prototype.slice.call(svg.querySelectorAll(".el"));
+var reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+var trail = document.createElementNS(NS, "path");
+trail.setAttribute("class", "trail");
+svg.insertBefore(trail, nodeEls[0]);
+trail.style.display = "none";
+var tails = [[5, .55], [4, .35], [3, .18]].map(function (p) {
+  var c = document.createElementNS(NS, "circle");
+  c.setAttribute("class", "tail"); c.setAttribute("r", p[0]); c.setAttribute("opacity", p[1]);
+  c.setAttribute("cx", -50); c.setAttribute("cy", -50);
+  svg.insertBefore(c, ring);
+  return c;
+});
+
+var journey = JOURNEYS[0], index = 0, playing = !reduced.matches, token = 0, ambient = [], ambientFrame = 0;
+
+JOURNEYS.forEach(function (j) {
+  j.steps.forEach(function (step) {
+    if (step.e && !$(step.e)) console.warn("Missing edge", j.id, step.e);
+    if (!nodeEl(step.n)) console.warn("Missing node", j.id, step.n);
+  });
+});
+nodeEls.forEach(function (n) { if (!NODES[n.dataset.id]) console.warn("No details for", n.dataset.id); });
+
+function nodeEl(id) { return svg.querySelector('.node[data-id="' + id + '"]'); }
+function park(el) { el.setAttribute("cx", -50); el.setAttribute("cy", -50); }
+function at(el, p) { el.setAttribute("cx", p.x); el.setAttribute("cy", p.y); }
+
+function showDetails(id) {
+  var info = NODES[id];
+  if (!info) return;
+  $("dKind").textContent = info.kind;
+  $("dTitle").textContent = info.title;
+  $("dList").innerHTML = info.items.map(function (item) { return "<li>" + item + "</li>"; }).join("");
+}
+function clearPicked() { nodeEls.forEach(function (n) { n.classList.remove("picked"); }); }
+
+function setCaption(num, title, desc) {
+  $("capNum").textContent = num; $("capTitle").textContent = title; $("capDesc").textContent = desc;
+  caption.classList.remove("in"); void caption.offsetWidth; caption.classList.add("in");
+}
+
+function resetMotion() {
+  token += 1;
+  bar.style.transition = "none"; bar.style.transform = "scaleX(0)";
+  trail.style.display = "none";
+  ring.style.opacity = 0; park(ring); park(dot); tails.forEach(park);
+}
+
+function stopAmbient() {
+  cancelAnimationFrame(ambientFrame);
+  ambient.forEach(function (a) { a.el.remove(); });
+  ambient = [];
+}
+
+function paint() {
+  var step = journey.steps[index];
+  svg.classList.add("focus");
+  nodeEls.concat(edgeEls, labelEls).forEach(function (el) { el.classList.remove("on", "seen"); });
+  journey.steps.slice(0, index).forEach(function (old) { mark(old, "seen"); });
+  mark(step, "on");
+  function mark(st, cls) {
+    var node = nodeEl(st.n);
+    if (node) node.classList.add(cls);
+    if (!st.e) return;
+    var edge = $(st.e);
+    edge.classList.add(cls);
+    labelEls.forEach(function (l) { if (l.dataset.e === st.e) l.classList.add(cls); });
+    [edge.dataset.a, edge.dataset.b].forEach(function (id) { nodeEl(id).classList.add(cls); });
+  }
+}
+
+function renderSteps() {
+  $("stepsTitle").textContent = journey.name;
+  var list = $("steps");
+  list.innerHTML = "";
+  journey.steps.forEach(function (step, i) {
+    var li = document.createElement("li"), b = document.createElement("button"), wrap = document.createElement("span"),
+      title = document.createElement("b"), desc = document.createElement("small");
+    b.type = "button"; title.textContent = step.t; desc.textContent = step.d;
+    wrap.appendChild(title); wrap.appendChild(desc); b.appendChild(wrap); li.appendChild(b); list.appendChild(li);
+    b.addEventListener("click", function () { setPlaying(false); go(i); });
+  });
+}
+
+function go(i) {
+  stopAmbient(); resetMotion(); clearPicked();
+  index = (i + journey.steps.length) % journey.steps.length;
+  var step = journey.steps[index], mine = token;
+  paint();
+  setCaption("Step " + (index + 1) + " of " + journey.steps.length, step.t, step.d);
+  Array.prototype.forEach.call($("steps").querySelectorAll("button"), function (b, n) {
+    if (n === index) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+  });
+  showDetails(step.n);
+  if (step.e) travel(step, mine, arrived); else spot(step, mine, arrived);
+  function arrived() { if (mine === token && playing) hold(mine); }
+}
+
+function spot(step, mine, done) {
+  var box = nodeEl(step.n).getBBox(), p = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  if (reduced.matches) { done(); return; }
+  ripple(p, mine);
+  done();
+}
+
+function travel(step, mine, done) {
+  var edge = $(step.e), length = edge.getTotalLength();
+  /* the packet always travels toward the step's node */
+  var reverse = edge.dataset.a === step.n;
+  function point(distance) { return edge.getPointAtLength(reverse ? length - distance : distance); }
+  trail.setAttribute("d", edge.getAttribute("d"));
+  trail.style.display = "";
+  trail.style.strokeDasharray = length + " " + length;
+  if (reduced.matches) {
+    trail.style.strokeDashoffset = 0;
+    at(dot, point(length));
+    done();
+    return;
+  }
+  var duration = Math.min(1900, Math.max(900, length * 3.4)), start = null;
+  trail.style.strokeDashoffset = reverse ? -length : length;
+  function frame(now) {
+    if (mine !== token) return;
+    if (start === null) start = now;
+    var t = Math.min(1, (now - start) / duration);
+    var eased = t < .2 ? (t * t / .2) * .5 + t * .5 : t;
+    var k = 1 - Math.pow(1 - eased, 3), travelled = k * length;
+    trail.style.strokeDashoffset = (reverse ? -1 : 1) * (length - travelled);
+    at(dot, point(travelled));
+    tails.forEach(function (c, i) { at(c, point(Math.max(0, travelled - 9 * (i + 1)))); });
+    if (t < 1) requestAnimationFrame(frame);
+    else { tails.forEach(park); ripple(point(length), mine); done(); }
+  }
+  requestAnimationFrame(frame);
+}
+
+function ripple(p, mine) {
+  var start = null;
+  at(ring, p);
+  function frame(now) {
+    if (mine !== token) return;
+    if (start === null) start = now;
+    var t = Math.min(1, (now - start) / 650);
+    ring.setAttribute("r", 6 + 30 * t);
+    ring.style.opacity = 1 - t;
+    if (t < 1) requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+function hold(mine) {
+  if (reduced.matches) return;
+  var ms = 2600 + (index === journey.steps.length - 1 ? 1800 : 0), start = null;
+  function frame(now) {
+    if (mine !== token || !playing) return;
+    if (start === null) start = now;
+    var t = Math.min(1, (now - start) / ms);
+    bar.style.transform = "scaleX(" + t + ")";
+    if (t < 1) requestAnimationFrame(frame); else go(index + 1);
+  }
+  requestAnimationFrame(frame);
+}
+
+function setPlaying(value) {
+  playing = value && !reduced.matches;
+  $("play").textContent = playing ? "Pause" : "Play";
+}
+
+function pickJourney(j) {
+  journey = j;
+  var colors = COLORS[j.c];
+  document.documentElement.style.setProperty("--jc", colors[0]);
+  document.documentElement.style.setProperty("--jc-soft", colors[1]);
+  Array.prototype.forEach.call($("pills").children, function (b) { b.setAttribute("aria-pressed", String(b.dataset.id === j.id)); });
+  renderSteps();
+}
+
+function wholeSystem() {
+  stopAmbient(); resetMotion(); clearPicked(); setPlaying(false);
+  svg.classList.remove("focus");
+  nodeEls.concat(edgeEls, labelEls).forEach(function (el) { el.classList.remove("on", "seen"); });
+  Array.prototype.forEach.call($("pills").children, function (b) { b.setAttribute("aria-pressed", "false"); });
+  Array.prototype.forEach.call($("steps").querySelectorAll("button"), function (b) { b.removeAttribute("aria-current"); });
+  setCaption("Whole system", "Everything at once", "Pick a journey above to play it, or click any box for its details.");
+  if (reduced.matches) return;
+  edgeEls.forEach(function (edge, n) {
+    var flow = (edge.getAttribute("class").match(/ed-(\w+)/) || [])[1];
+    if (flow === "off" || flow === "red") return;
+    var length = edge.getTotalLength(), count = length > 300 ? 2 : 1;
+    for (var i = 0; i < count; i += 1) {
+      var c = document.createElementNS(NS, "circle");
+      c.setAttribute("class", "amb"); c.setAttribute("r", 3.5); c.setAttribute("fill", EDGE_COLORS[flow]);
+      svg.insertBefore(c, ring);
+      ambient.push({ el: c, edge: edge, length: length, offset: i / count + n * .13, speed: 70 / Math.max(length, 70) });
+    }
+  });
+  (function loop(now) {
+    ambient.forEach(function (a) {
+      var t = ((now || 0) / 1000 * a.speed + a.offset) % 1;
+      at(a.el, a.edge.getPointAtLength(t * a.length));
+      a.el.setAttribute("opacity", Math.min(1, Math.min(t, 1 - t) * 6));
+    });
+    ambientFrame = requestAnimationFrame(loop);
+  })(0);
+}
+
+JOURNEYS.forEach(function (j) {
+  var b = document.createElement("button"), sw = document.createElement("span");
+  b.type = "button"; b.className = "pill"; b.dataset.id = j.id;
+  sw.className = "sw"; sw.style.background = COLORS[j.c][0]; sw.setAttribute("aria-hidden", "true");
+  b.appendChild(sw); b.appendChild(document.createTextNode(j.name));
+  b.addEventListener("click", function () { pickJourney(j); setPlaying(true); go(0); });
+  $("pills").appendChild(b);
+});
+
+$("play").addEventListener("click", function () {
+  if (reduced.matches) return;
+  var wasWhole = !svg.classList.contains("focus");
+  setPlaying(!playing);
+  if (wasWhole) { pickJourney(journey); go(0); }
+  else if (playing) go(index);
+  else { token += 1; bar.style.transform = "scaleX(0)"; }
+});
+function manual(delta) {
+  var wasWhole = !svg.classList.contains("focus");
+  setPlaying(false);
+  if (wasWhole) { pickJourney(journey); go(index); } else go(index + delta);
+}
+$("prev").addEventListener("click", function () { manual(-1); });
+$("next").addEventListener("click", function () { manual(1); });
+$("whole").addEventListener("click", wholeSystem);
+
+nodeEls.forEach(function (n) {
+  function choose() {
+    setPlaying(false); token += 1; bar.style.transform = "scaleX(0)";
+    clearPicked(); n.classList.add("picked"); showDetails(n.dataset.id);
+  }
+  n.addEventListener("click", choose);
+  n.addEventListener("keydown", function (event) {
+    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); choose(); }
+  });
+});
+
+if (reduced.matches) { $("play").textContent = "Play"; $("play").disabled = true; }
+pickJourney(JOURNEYS[0]);
+setPlaying(true);
+go(0);
+})();
+</script>
+</body>
+</html>

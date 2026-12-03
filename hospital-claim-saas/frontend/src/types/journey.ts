@@ -97,8 +97,28 @@ export interface JourneyFile {
   verified: boolean;
   stored: boolean;
   hidden: boolean;
+  storage: "DRIVE" | "DATABASE";
+  /** Opens the file in Google Drive, for people who have access to that Drive. */
+  driveLink: string | null;
   uploadedBy: string | null;
   uploadedAt: string;
+}
+
+export interface DriveStatus {
+  configured: boolean;
+  allowed: boolean;
+  reason?: string;
+  folderName: string;
+  /** Documents still held in the database. */
+  waiting: number;
+  canConnect: boolean;
+}
+
+export interface DriveMoveResult {
+  moved: number;
+  failed: number;
+  unreadable: number;
+  waiting: number;
 }
 
 export interface JourneyEmail {

@@ -18,6 +18,8 @@ import {
 } from "../../repositories/email.repository";
 import { findJourney, insertFile, listFiles, listJourneys, saveJourneyData, type JourneyRecord } from "../../repositories/journey.repository";
 import { listTenantPatients } from "../../repositories/patient.repository";
+import { isDriveConfigured } from "../drive/drive.client";
+import { discardFromDrive, storeInDrive } from "../drive/drive.storage";
 import { ensureJourneys, patientEmailOf } from "../journeys/journey.service";
 import { deriveJourney, insurerState } from "../journeys/journey.state";
 import type { StageNumber } from "../journeys/journey.types";
@@ -137,6 +139,8 @@ async function applyToJourney(
   email: Pick<EmailRecord, "_id" | "senderType" | "stage" | "subject" | "body" | "sentAt" | "suggestion">,
   attachments: DownloadedAttachment[],
   client: Queryable,
+  /** Collects what was put in Drive, to be cleared away if the message cannot be saved. */
+  uploaded: string[],
 ): Promise<void> {
   const stage = email.stage as StageNumber;
   const existing = await listFiles([journey._id], client);
@@ -146,6 +150,10 @@ async function applyToJourney(
     if (!attachment.content && !attachment.oversize) continue;
     // The same file is often attached again further down a thread.
     if (existing.some((file) => file.stage === stage && file.originalName === attachment.name && file.size === attachment.size)) continue;
+    const copy = attachment.content && isDriveConfigured()
+      ? await storeInDrive({ folder: journey.tag, name: attachment.name, mimeType: attachment.mimeType, content: attachment.content })
+      : undefined;
+    if (copy) uploaded.push(copy.id);
     await insertFile({
       journeyId: journey._id,
       stage,
@@ -153,7 +161,9 @@ async function applyToJourney(
       originalName: attachment.name,
       mimeType: attachment.mimeType,
       size: attachment.size,
-      content: attachment.content,
+      content: copy ? null : attachment.content,
+      driveFileId: copy?.id,
+      driveLink: copy?.link,
       source: "EMAIL",
       emailMessageId: email._id,
     }, client);
@@ -181,6 +191,17 @@ async function applyToJourney(
     }
   }
   await saveJourneyData(journey._id, data, client);
+}
+
+/** A transaction that also removes its Drive copies if it fails, so a retry does not leave duplicates. */
+async function filing<Result>(work: (client: Parameters<Parameters<typeof transaction>[0]>[0], uploaded: string[]) => Promise<Result>): Promise<Result> {
+  const uploaded: string[] = [];
+  try {
+    return await transaction((client) => work(client, uploaded));
+  } catch (error) {
+    await discardFromDrive(uploaded);
+    throw error;
+  }
 }
 
 type Outcome = "matched" | "unmatched" | "ignored";
@@ -219,14 +240,14 @@ async function processMessage(hospitalId: string, gateway: MailGateway, message:
   }
 
   const attachments = outbound ? [] : await download(gateway, message);
-  await transaction(async (client) => {
+  await filing(async (client, uploaded) => {
     const journey = await findJourney(journeyId, hospitalId, { client, lock: true });
     if (!journey) return;
     const stored = await insertEmail({
       ...record,
       attachments: outbound ? message.attachments.map(({ name, mimeType, size }) => ({ name, mimeType, size })) : summaries(attachments),
     }, client);
-    if (stored && !outbound) await applyToJourney(journey, stored, attachments, client);
+    if (stored && !outbound) await applyToJourney(journey, stored, attachments, client, uploaded);
   });
   context.threads.set(message.threadId, journeyId);
   context.threadTypes.set(message.threadId, sender);
@@ -319,12 +340,12 @@ export async function assignUnmatched(hospitalId: string, emailId: string, journ
   const gateway = mailGateway();
   const message = await gateway.message(existing.gmailId);
   const attachments = await download(gateway, message);
-  return transaction(async (client) => {
+  return filing(async (client, uploaded) => {
     const journey = await findJourney(journeyId, hospitalId, { client, lock: true });
     const email = await findEmail(emailId, hospitalId, client);
     if (!journey || !email || email.journeyId) return "missing";
     await assignEmail(emailId, journeyId, stage, client);
-    await applyToJourney(journey, { ...email, stage }, attachments, client);
+    await applyToJourney(journey, { ...email, stage }, attachments, client, uploaded);
     return "assigned";
   });
 }

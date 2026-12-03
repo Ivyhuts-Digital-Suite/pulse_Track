@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Users } from "lucide-react";
 import { axiosClient } from "../api/axiosClient";
 import { SmartCombobox } from "../components/SmartCombobox";
+import { DriveSettings } from "../components/journey/DriveSettings";
 import { GmailSettings } from "../components/journey/GmailSettings";
 import { useAuth } from "../context/AuthContext";
 import { getStaffDisplayName, mergeStaffAccounts, type StaffAccount } from "../data/demoStaff";
@@ -168,6 +169,7 @@ export function SettingsPage() {
           </p>
         </section>
         <GmailSettings />
+        <DriveSettings />
       </div>
     </div>
   );

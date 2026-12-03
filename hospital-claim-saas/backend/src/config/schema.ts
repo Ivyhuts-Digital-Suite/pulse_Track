@@ -180,4 +180,8 @@ CREATE TABLE IF NOT EXISTS gmail_state (
   last_synced_at    timestamptz,
   watch_expires_at  timestamptz
 );
+
+-- Documents held in Google Drive keep their details here and their content there.
+ALTER TABLE journey_files ADD COLUMN IF NOT EXISTS drive_file_id text;
+ALTER TABLE journey_files ADD COLUMN IF NOT EXISTS drive_link text;
 `;

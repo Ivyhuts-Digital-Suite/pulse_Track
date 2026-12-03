@@ -1,5 +1,6 @@
 import { readFile } from "fs/promises";
 import path from "path";
+import { readFromDrive } from "../drive/drive.storage";
 import { claimUploadsDirectory } from "../../middleware/upload.middleware";
 import { findClaimFile } from "../../repositories/claimFile.repository";
 import type { ClaimDocumentRecord, ClaimRecord } from "../../repositories/claim.repository";
@@ -17,6 +18,15 @@ export async function claimDocumentContent(claimId: string, document: Pick<Claim
 }
 
 export async function journeyFileContent(
+  journey: JourneyRecord,
+  claim: ClaimRecord | undefined,
+  file: JourneyFileRecord,
+): Promise<Buffer | null> {
+  return file.driveFileId ? readFromDrive(file.driveFileId) : storedContent(journey, claim, file);
+}
+
+/** The copy held by the app itself, in the database or from before files moved there. */
+export async function storedContent(
   journey: JourneyRecord,
   claim: ClaimRecord | undefined,
   file: JourneyFileRecord,

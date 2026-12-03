@@ -327,7 +327,7 @@ export function StageDetailModal({
                   </span>
                   <div className="mt-3 rounded-lg border border-slate-200 bg-white p-2 shadow-sm">
                     {!previewable ? (
-                      <p className="flex h-32 items-center justify-center px-3 text-center text-xs text-slate-500">{current.hidden ? "Your account cannot open documents received by email." : "No copy is stored. Open it in Gmail, or upload it with Replace."}</p>
+                      <p className="flex h-32 items-center justify-center px-3 text-center text-xs text-slate-500">{current.hidden ? (current.source === "EMAIL" ? "Your account cannot open this email document." : "Your account cannot open documents stored in Google Drive.") : "No copy is stored. Open it in Gmail, or upload it with Replace."}</p>
                     ) : !previewUrl ? (
                       <p className="flex h-48 items-center justify-center text-xs text-slate-500">Loading preview…</p>
                     ) : isPdf ? (
@@ -338,6 +338,12 @@ export function StageDetailModal({
                   </div>
                   <p className="mt-2 flex items-center gap-1.5 break-all text-xs text-slate-600"><FileText size={13} className="shrink-0" /> {current.originalName}</p>
                   <p className="mt-0.5 text-[11px] text-slate-400">{fileKindLabels[current.kind]} · {current.uploadedBy ? `${current.uploadedBy} · ` : ""}{new Date(current.uploadedAt).toLocaleString()}</p>
+                  {current.storage === "DRIVE" && (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Stored in Google Drive
+                      {current.driveLink && <> · <a href={current.driveLink} target="_blank" rel="noreferrer" className="font-medium text-teal-800 underline">Open in Drive</a></>}
+                    </p>
+                  )}
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button type="button" disabled={!previewUrl} onClick={() => setFullPreview(true)} className={pillClass}><Eye size={14} /> Preview Full Document</button>
                     {canEdit && !current.hidden && (

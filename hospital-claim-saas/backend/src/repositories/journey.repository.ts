@@ -30,6 +30,9 @@ export interface JourneyFileRecord {
   verified: boolean;
   /** False when only the details of an email attachment could be kept. */
   stored: boolean;
+  /** Set when the content is held in Google Drive. */
+  driveFileId?: string;
+  driveLink?: string;
   uploadedBy?: string;
   uploadedAt: Date;
 }
@@ -40,7 +43,8 @@ const columns = `id AS "_id", hospital_id AS "hospitalId", patient_id AS "patien
 const fileColumns = `id AS "_id", journey_id AS "journeyId", stage, kind, original_name AS "originalName",
   mime_type AS "mimeType", size, source, email_message_id AS "emailMessageId",
   claim_document_id AS "claimDocumentId", fields, raw_text AS "rawText", verified,
-  (content IS NOT NULL OR claim_document_id IS NOT NULL) AS "stored",
+  (content IS NOT NULL OR claim_document_id IS NOT NULL OR drive_file_id IS NOT NULL) AS "stored",
+  drive_file_id AS "driveFileId", drive_link AS "driveLink",
   uploaded_by AS "uploadedBy", uploaded_at AS "uploadedAt"`;
 
 export function newJourneyTag(): string {
@@ -157,6 +161,8 @@ export interface NewJourneyFile {
   mimeType: string;
   size: number;
   content: Buffer | null;
+  driveFileId?: string;
+  driveLink?: string;
   source: "OPERATOR" | "EMAIL";
   emailMessageId?: string;
   claimDocumentId?: string;
@@ -167,13 +173,13 @@ export interface NewJourneyFile {
 export async function insertFile(file: NewJourneyFile, client?: Queryable): Promise<JourneyFileRecord | null> {
   const [row] = await query<JourneyFileRecord>(
     `INSERT INTO journey_files (id, journey_id, stage, kind, original_name, mime_type, size, content, source,
-       email_message_id, claim_document_id, uploaded_by, uploaded_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+       email_message_id, claim_document_id, uploaded_by, uploaded_at, drive_file_id, drive_link)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
      ON CONFLICT DO NOTHING RETURNING ${fileColumns}`,
     [
       newId(), file.journeyId, file.stage, file.kind, file.originalName, file.mimeType, file.size, file.content,
       file.source, file.emailMessageId ?? null, file.claimDocumentId ?? null, file.uploadedBy ?? null,
-      file.uploadedAt ?? new Date(),
+      file.uploadedAt ?? new Date(), file.driveFileId ?? null, file.driveLink ?? null,
     ],
     client,
   );
@@ -195,6 +201,25 @@ export async function updateFile(
 
 export async function markFileRemoved(id: string, client: Queryable): Promise<void> {
   await query("UPDATE journey_files SET removed_at = now(), verified = false WHERE id = $1", [id], client);
+}
+
+/** Documents, including removed ones, whose content has not reached Google Drive. */
+export async function listFilesOutsideDrive(hospitalId: string): Promise<JourneyFileRecord[]> {
+  const rows = await query<JourneyFileRecord>(
+    `SELECT ${fileColumns} FROM journey_files
+     WHERE journey_id IN (SELECT id FROM journeys WHERE hospital_id = $1)
+       AND drive_file_id IS NULL AND (content IS NOT NULL OR claim_document_id IS NOT NULL)
+     ORDER BY uploaded_at, id`,
+    [hospitalId],
+  );
+  return rows.map(compact);
+}
+
+export async function moveFileToDrive(id: string, copy: { id: string; link?: string }): Promise<void> {
+  await query(
+    "UPDATE journey_files SET drive_file_id = $2, drive_link = $3, content = NULL WHERE id = $1 AND drive_file_id IS NULL",
+    [id, copy.id, copy.link ?? null],
+  );
 }
 
 /** Claim documents already copied into a journey, including ones removed there since. */

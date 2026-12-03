@@ -18,6 +18,7 @@ import { findTenantPatient, listTenantPatients, type PatientRecord } from "../..
 import { findTenantClaim } from "../../repositories/claim.repository";
 import { userSummaries } from "../../repositories/shared";
 import { UserRole } from "../../types/workflow.types";
+import { driveAccess } from "../drive/drive.access";
 import { gmailAccess } from "../gmail/gmail.access";
 import { legacyData, legacyPlacement } from "./journey.legacy";
 import { canEditStage, deriveJourney, insurerState } from "./journey.state";
@@ -223,6 +224,7 @@ export async function journeyDetail(journey: JourneyRecord, user: AuthenticatedU
   const unread = claim ? await countUnreadByCase(journey.hospitalId, [claim._id], user.userId) : new Map<string, number>();
   const people = await userSummaries(files.map((file) => file.uploadedBy ?? "").filter(Boolean));
   const access = gmailAccess(user);
+  const drive = driveAccess(user);
   const data = { ...journey.data };
   const summary = summarize(journey, claim, patient, files, claim ? unread.get(claim._id) ?? 0 : 0, user);
 
@@ -235,11 +237,13 @@ export async function journeyDetail(journey: JourneyRecord, user: AuthenticatedU
   return {
     ...summary,
     data,
-    files: files.map((file) => {
-      const hidden = file.source === "EMAIL" && !access.allowed;
+    files: files.map(({ driveFileId, driveLink, ...file }) => {
+      const hidden = (file.source === "EMAIL" && !access.allowed) || (Boolean(driveFileId) && !drive.allowed);
       return {
         ...file,
-        ...(hidden ? { originalName: "Email attachment", rawText: "", fields: {} } : {}),
+        storage: driveFileId ? "DRIVE" as const : "DATABASE" as const,
+        driveLink: hidden ? null : driveLink ?? null,
+        ...(hidden ? { originalName: file.source === "EMAIL" ? "Email attachment" : "Document", rawText: "", fields: {} } : {}),
         hidden,
         uploadedBy: file.uploadedBy ? people.get(file.uploadedBy)?.name ?? null : null,
       };

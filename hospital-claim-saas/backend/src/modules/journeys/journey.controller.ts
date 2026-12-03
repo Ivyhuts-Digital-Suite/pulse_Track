@@ -16,6 +16,8 @@ import {
 } from "../../repositories/journey.repository";
 import { isId } from "../../repositories/shared";
 import { recordAuditEvent } from "../audit/audit.service";
+import { driveAccess } from "../drive/drive.access";
+import { discardFromDrive, storeInDrive } from "../drive/drive.storage";
 import { gmailAccess } from "../gmail/gmail.access";
 import { fetchPatientMail } from "../gmail/gmail.sync";
 import { MailSendError } from "../gmail/gmail.send";
@@ -195,16 +197,24 @@ export async function uploadFile(req: Request, res: Response, next: NextFunction
       res.status(403).json({ message: "Your role can view this stage but cannot upload to it" });
       return;
     }
+    const originalName = path.basename(file.originalname).slice(0, 255);
+    const drive = driveAccess(req.user!);
+    // Uploaded before the transaction, so that no record is locked while the file travels.
+    const copy = drive.configured && drive.allowed
+      ? await storeInDrive({ folder: journey.tag, name: originalName, mimeType: file.mimetype, content: file.buffer })
+      : undefined;
     const saved = await transaction(async (client) => {
       if (replaces && await findFile(replaces, journey._id, client)) await markFileRemoved(replaces, client);
       const record = await insertFile({
         journeyId: journey._id,
         stage,
         kind,
-        originalName: path.basename(file.originalname).slice(0, 255),
+        originalName,
         mimeType: file.mimetype,
         size: file.size,
-        content: file.buffer,
+        content: copy ? null : file.buffer,
+        driveFileId: copy?.id,
+        driveLink: copy?.link,
         source: "OPERATOR",
         uploadedBy: req.user!.userId,
       }, client);
@@ -213,6 +223,9 @@ export async function uploadFile(req: Request, res: Response, next: NextFunction
         stage, docType: kind, originalName: record!.originalName,
       }, client);
       return record!;
+    }).catch(async (error: unknown) => {
+      if (copy) await discardFromDrive([copy.id]);
+      throw error;
     });
     res.status(201).json(saved);
   } catch (error) {
@@ -231,6 +244,10 @@ async function fileFor(req: Request, res: Response) {
   }
   if (file.source === "EMAIL" && !gmailAccess(req.user!).allowed) {
     res.status(403).json({ message: "Your account cannot open documents received by email" });
+    return null;
+  }
+  if (file.driveFileId && !driveAccess(req.user!).allowed) {
+    res.status(403).json({ message: "Your account cannot open documents stored in Google Drive" });
     return null;
   }
   return { journey, file };

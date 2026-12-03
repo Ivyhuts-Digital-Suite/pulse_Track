@@ -18,6 +18,13 @@ const envSchema = z.object({
   GMAIL_WEBHOOK_TOKEN: z.string().trim().default(""),
   GMAIL_ALLOW_DEMO_USERS: z.string().trim().toLowerCase().default(""),
   GMAIL_ALLOWED_USERS: z.string().trim().toLowerCase().default(""),
+  // Google Drive is optional too: documents stay in the database while these are blank.
+  GOOGLE_DRIVE_CLIENT_ID: z.string().trim().default(""),
+  GOOGLE_DRIVE_CLIENT_SECRET: z.string().trim().default(""),
+  GOOGLE_DRIVE_REDIRECT_URI: z.string().trim().default(""),
+  GOOGLE_DRIVE_REFRESH_TOKEN: z.string().trim().default(""),
+  GOOGLE_DRIVE_FOLDER_NAME: z.string().trim().default(""),
+  GOOGLE_DRIVE_ALLOW_DEMO_USERS: z.string().trim().toLowerCase().default(""),
 }).superRefine((values, context) => {
   if (values.NODE_ENV === "production" && values.JWT_SECRET.length < 32) {
     context.addIssue({

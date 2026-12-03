@@ -153,7 +153,7 @@ export function ClaimDetailPage() {
                   <li key={file._id} className="flex items-center justify-between gap-3 py-2.5">
                     <div className="min-w-0">
                       <p className="break-all text-sm font-medium text-slate-800">{file.originalName}</p>
-                      <p className="text-xs text-slate-500">{fileKindLabels[file.kind]} · {stageShortTitles[file.stage]} · {file.source === "EMAIL" ? "Received via Gmail" : "Uploaded by Operator"}{file.verified ? " · Verified" : ""}</p>
+                      <p className="text-xs text-slate-500">{fileKindLabels[file.kind]} · {stageShortTitles[file.stage]} · {file.source === "EMAIL" ? "Received via Gmail" : "Uploaded by Operator"}{file.storage === "DRIVE" ? " · Google Drive" : ""}{file.verified ? " · Verified" : ""}</p>
                     </div>
                     <button type="button" onClick={() => setOpenStage(file.stage)} className="shrink-0 rounded-md border border-teal-600 bg-teal-50/40 px-3 py-1.5 text-xs font-medium text-teal-700 hover:bg-teal-600 hover:text-white">Open</button>
                   </li>

@@ -1,5 +1,6 @@
 import type { ErrorRequestHandler } from "express";
 import multer from "multer";
+import { DriveError, DriveNotConfiguredError } from "../modules/drive/drive.client";
 import { GmailNotConfiguredError } from "../modules/gmail/gmail.client";
 import { isUniqueViolation } from "../repositories/shared";
 import { UnsupportedDocumentTypeError } from "./upload.middleware";
@@ -14,7 +15,11 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
     res.status(400).json({ message: error.message });
     return;
   }
-  if (error instanceof GmailNotConfiguredError) {
+  if (error instanceof DriveError) {
+    res.status(502).json({ message: error.message });
+    return;
+  }
+  if (error instanceof GmailNotConfiguredError || error instanceof DriveNotConfiguredError) {
     res.status(409).json({ message: error.message });
     return;
   }
