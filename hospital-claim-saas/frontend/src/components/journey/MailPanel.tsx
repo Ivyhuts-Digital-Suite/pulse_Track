@@ -3,9 +3,9 @@ import { Inbox, RefreshCw } from "lucide-react";
 import { axiosClient } from "../../api/axiosClient";
 import type { PatientDraft } from "../../lib/ocr/patientDetails";
 import { RegisterPatientModal } from "../patients/RegisterPatientModal";
-import { draftFor, intakeNote } from "./mailIntake";
+import { checkEmail, clearMatch, intakeNote, patientMatch } from "./mailIntake";
 import type { GmailStatus, JourneyEmail, JourneySummary, StageNumber, SyncResult } from "../../types/journey";
-import { errorMessage, formatDateTime, inputClass, secondaryClass } from "./ui";
+import { errorMessage, formatDateTime, inputClass, primaryClass, secondaryClass } from "./ui";
 
 export function describeSync(result: SyncResult): string {
   const parts = [`${result.matched} filed`, `${result.unmatched} unmatched`];
@@ -28,6 +28,9 @@ function suggestions(email: JourneyEmail, journeys: JourneySummary[]): { journey
 
 function UnmatchedRow({ email, journeys, onDone, onRegister }: { email: JourneyEmail; journeys: JourneySummary[]; onDone: (message: string) => void; onRegister: (draft: PatientDraft) => void }) {
   const [reading, setReading] = useState(false);
+  // Changes when the documents turn out to belong to a registered patient, to show the attach buttons.
+  const [, setChecked] = useState(0);
+  const match = patientMatch(email._id);
   const [chosen, setJourneyId] = useState<string | null>(null);
   const [chosenStage, setStage] = useState<StageNumber | null>(null);
   const suggested = suggestions(email, journeys);
@@ -35,6 +38,15 @@ function UnmatchedRow({ email, journeys, onDone, onRegister }: { email: JourneyE
   const stage = chosenStage ?? suggested.stage;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  function attach(newEpisode: boolean): Promise<void> {
+    if (!match) return Promise.resolve();
+    return act(async () => {
+      const { data } = await axiosClient.post<{ newEpisode: boolean }>(`/gmail/unmatched/${email._id}/attach`, { patientId: match.patientId, newEpisode });
+      clearMatch(email._id);
+      return data;
+    }, `Documents attached to ${match.fullName}${newEpisode || !match.activeJourneyId ? " on a new claim journey" : ""}. Verify them on stage 1.`);
+  }
 
   async function act(request: () => Promise<unknown>, message: string): Promise<void> {
     setBusy(true);
@@ -58,10 +70,23 @@ function UnmatchedRow({ email, journeys, onDone, onRegister }: { email: JourneyE
           {email.attachments.map((item, index) => <li key={`${item.name}-${index}`} className="max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700" title={item.name}>{item.name}</li>)}
         </ul>
       )}
+      {match && !match.activeJourneyId && <p className="mt-1.5 text-[11px] text-slate-600">Their earlier claim is finished, so attaching starts a new claim journey under the same patient.</p>}
       {intakeNote(email._id) && <p className="mt-1.5 text-[11px] font-medium text-amber-800">{intakeNote(email._id)}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        {email.senderType === "UNKNOWN" && (
-          <button type="button" disabled={busy || reading} onClick={() => { setReading(true); setError(""); draftFor(email).then(onRegister).catch(() => setError("The documents could not be read.")).finally(() => setReading(false)); }} className={secondaryClass}>{reading ? "Reading documents…" : "Register New Patient"}</button>
+        {match ? (
+          <>
+            <button type="button" disabled={busy} onClick={() => void attach(false)} className={primaryClass}>Attach to Existing Patient ({match.fullName})</button>
+            {match.canStartNew && match.activeJourneyId && <button type="button" disabled={busy} onClick={() => void attach(true)} className={secondaryClass}>Start New Claim</button>}
+          </>
+        ) : email.senderType === "UNKNOWN" && (
+          <button type="button" disabled={busy || reading} onClick={() => {
+            setReading(true);
+            setError("");
+            checkEmail(email)
+              .then(({ draft, match: found }) => { if (found) setChecked((value) => value + 1); else onRegister(draft); })
+              .catch(() => setError("The documents could not be read."))
+              .finally(() => setReading(false));
+          }} className={secondaryClass}>{reading ? "Reading documents…" : "Register New Patient"}</button>
         )}
         <select aria-label="Patient journey" value={journeyId} onChange={(event) => setJourneyId(event.target.value)} className={`${inputClass} !w-auto max-w-xs !py-1.5 !text-xs`}>
           <option value="">Choose patient</option>

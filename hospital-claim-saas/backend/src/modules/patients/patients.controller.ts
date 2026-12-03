@@ -3,7 +3,8 @@ import { z } from "zod";
 import type { AuthenticatedUser } from "../../middleware/auth.middleware";
 import { listContacts } from "../../repositories/email.repository";
 import { findOpenPatientJourney, insertJourney } from "../../repositories/journey.repository";
-import { insertPatient, listTenantPatients, patientUhidExists } from "../../repositories/patient.repository";
+import { findPatientByUhid, insertPatient, listTenantPatients, patientUhidExists } from "../../repositories/patient.repository";
+import { currentEpisode, openEpisodes } from "../journeys/journey.episodes";
 import { gmailAccess } from "../gmail/gmail.access";
 import { runAction } from "../journeys/journey.actions";
 import { suggestedContact } from "../journeys/journey.service";
@@ -80,6 +81,35 @@ export async function registerPatient(user: AuthenticatedUser, data: NewPatient,
   const journey = await insertJourney({ hospitalId: user.hospitalId, patientId: patient._id })
     ?? await findOpenPatientJourney(patient._id, user.hospitalId);
   return { patient, journey, hospitalRequest };
+}
+
+/** Looks a patient up by their 12-digit ID number before anyone registers them again. */
+export async function matchPatient(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const uhid = String(req.query.uhid ?? "").replace(/\D/g, "");
+    if (uhid.length !== 12) {
+      res.status(400).json({ message: "Give a 12-digit ID number" });
+      return;
+    }
+    const patient = await findPatientByUhid(req.user!.hospitalId, uhid);
+    if (!patient) {
+      res.json({ found: false });
+      return;
+    }
+    const open = await openEpisodes(req.user!.hospitalId, patient._id);
+    const active = currentEpisode(open);
+    res.json({
+      found: true,
+      patientId: patient._id,
+      fullName: patient.fullName,
+      activeJourneyId: active?._id ?? null,
+      activeHasClaim: Boolean(active?.claimId),
+      // A journey still waiting for its claim is already a fresh episode.
+      canStartNew: !open.some((journey) => !journey.claimId),
+    });
+  } catch (error) {
+    next(error);
+  }
 }
 
 export async function createPatient(req: Request, res: Response, next: NextFunction): Promise<void> {

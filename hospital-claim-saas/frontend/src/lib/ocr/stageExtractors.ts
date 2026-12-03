@@ -3,11 +3,16 @@ import { findAadhaarNumber, parseAadhaarText } from "./aadhaar";
 
 /** Labels that introduce each field, most specific first. */
 const fieldLabels: Record<string, string[]> = {
-  patientName: ["name of (?:the )?(?:patient|insured|member)", "(?:patient|insured|member|beneficiary)(?:'s)? name", "name"],
+  patientName: [
+    "name of (?:the )?(?:patient|insured|member|beneficiary|policy ?holder|subscriber|proposer)",
+    "(?:patient|insured|member|beneficiary|policy ?holder|subscriber|proposer)(?:'s)? name",
+    "full name",
+    "name",
+  ],
   policyNumber: ["policy\\s*(?:number|no\\b\\.?|#|id)"],
   insurerName: ["(?:name of )?(?:insurance company|insurer(?: ?/ ?tpa)?|tpa)(?: name)?"],
   memberId: ["member(?:ship)?\\s*(?:id|no\\b\\.?|number)", "uhid(?:\\s*no\\b\\.?)?", "tpa\\s*(?:card\\s*)?(?:id|no\\b\\.?)", "card\\s*(?:id|no\\b\\.?|number)"],
-  sumInsured: ["sum\\s*(?:insured|assured)", "coverage\\s*(?:amount|limit)"],
+  sumInsured: ["sum\\s*(?:insured|assured)", "coverage\\s*(?:amount|limit)", "base\\s*(?:cover|sum\\s*insured)(?:\\s*amount)?"],
   preAuthRef: ["pre[\\s-]*auth(?:ori[sz]ation)?\\s*(?:reference|ref\\b\\.?|approval|request)?\\s*(?:number|no\\b\\.?|id|#)", "(?:claim|authori[sz]ation|al|ccn)\\s*(?:reference\\s*)?(?:number|no\\b\\.?|id)", "reference\\s*(?:number|no\\b\\.?)", "ref\\b\\.?\\s*no\\b\\.?"],
   amount: ["(?:total )?(?:approved|authori[sz]ed|sanctioned) amount", "amount (?:approved|authori[sz]ed|sanctioned|requested)", "requested amount", "estimated (?:cost|amount|expenses?)"],
   decisionStatus: ["(?:decision|approval|pre[\\s-]*auth(?:ori[sz]ation)?|claim|request)\\s*status", "decision", "status"],
@@ -46,7 +51,8 @@ export function parseDate(value: string): string {
 }
 
 export function parseAmount(value: string): string {
-  const match = value.match(/^\W{0,3}(?:(?:rs|inr)\b\.?|₹)?\s*:?\s*([0-9][0-9,]*(?:\.\d{1,2})?)(?!\s*[\/-]\s*\d{1,2}[\/-])/i);
+  // A rupee sign in a font the PDF does not embed comes through as a box, a question mark or a stray letter.
+  const match = value.match(/^\W{0,3}(?:(?:rs|inr)\b\.?|₹|[■□▪▫�?]|[A-Za-z](?=\s?\d{1,3}(?:,\d{2,3})+\b))?\s*:?\s*([0-9][0-9,]*(?:\.\d{1,2})?)(?!\s*[\/-]\s*\d{1,2}[\/-])/i);
   return match ? match[1].replace(/,/g, "") : "";
 }
 
@@ -97,7 +103,8 @@ function findLabelled(lines: string[], key: string, kind: FieldKind): string {
       : kind === "textarea"
         ? "(?![A-Za-z])\\s*(?:\\([^)]*\\))?\\s*(?:[:\\-=]|$)"
         : "(?![A-Za-z])\\s*(?:\\([^)]*\\))?\\s*[:\\-=]?";
-    const pattern = new RegExp(`${bare ? "^\\W*" : "(?:^|\\b)"}(?:${label})${ending}`, "i");
+    // Insurer names also appear in card headings, so that label has to start its line.
+    const pattern = new RegExp(`${bare || key === "insurerName" ? "^\\W*" : "(?:^|\\b)"}(?:${label})${ending}`, "i");
     for (let index = 0; index < lines.length; index += 1) {
       const match = pattern.exec(lines[index]);
       if (!match) continue;
@@ -122,6 +129,8 @@ export function extractStageFields(group: StepGroup, text: string): Record<strin
   const result: Record<string, string> = {};
   for (const field of groupFields[group]) result[field.key] = findLabelled(lines, field.key, field.kind);
 
+  // Cards often add a note such as "(fictional)" or "(a unit of …)" after the insurer's name.
+  if (result.insurerName) result.insurerName = result.insurerName.replace(/\s*\([^)]*\)\s*$/, "").trim();
   if (group === "preauth" && !result.decisionStatus) result.decisionStatus = decisionFromBody(text);
   if (group === "eligibility" && looksLikeAadhaar(text)) {
     const card = parseAadhaarText(text);

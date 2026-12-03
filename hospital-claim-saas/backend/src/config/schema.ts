@@ -104,6 +104,8 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 CREATE INDEX IF NOT EXISTS audit_logs_case_idx ON audit_logs (hospital_id, case_id, created_at DESC);
 
 ALTER TABLE patients ADD COLUMN IF NOT EXISTS email text;
+-- Other addresses the patient has written from, so their later mail is recognised too.
+ALTER TABLE patients ADD COLUMN IF NOT EXISTS other_emails text[] NOT NULL DEFAULT '{}';
 
 -- One six-stage journey per claim, plus one per registered patient who has no claim yet.
 CREATE TABLE IF NOT EXISTS journeys (

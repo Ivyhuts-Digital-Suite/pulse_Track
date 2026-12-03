@@ -11,12 +11,42 @@ import { errorMessage } from "./ui";
 const maximumDocuments = 4;
 const emailsPerRun = 3;
 
+/** A registered patient whose ID number was found in an email's documents. */
+export interface PatientMatch {
+  patientId: string;
+  fullName: string;
+  activeJourneyId: string | null;
+  activeHasClaim: boolean;
+  canStartNew: boolean;
+}
+
 const drafts = new Map<string, Promise<PatientDraft>>();
+const matches = new Map<string, PatientMatch>();
 const notes = new Map<string, string>();
 const attempted = new Set<string>();
 let running = false;
 
 export const intakeNote = (emailId: string): string => notes.get(emailId) ?? "";
+export const patientMatch = (emailId: string): PatientMatch | undefined => matches.get(emailId);
+export const clearMatch = (emailId: string): void => { matches.delete(emailId); notes.delete(emailId); };
+
+export async function findRegistered(uhid: string): Promise<PatientMatch | null> {
+  const { data } = await axiosClient.get<{ found: boolean } & Partial<PatientMatch>>("/patients/match", { params: { uhid } });
+  return data.found ? data as PatientMatch : null;
+}
+
+function noteMatch(emailId: string, match: PatientMatch): void {
+  matches.set(emailId, match);
+  notes.set(emailId, `This ID number is already registered to ${match.fullName}. Attach the documents to them instead of registering again.`);
+}
+
+/** Reads the email's documents and checks whether their ID number is already registered. */
+export async function checkEmail(email: JourneyEmail): Promise<{ draft: PatientDraft; match: PatientMatch | null }> {
+  const draft = await draftFor(email);
+  const match = draft.uhid ? await findRegistered(draft.uhid) : null;
+  if (match) noteMatch(email._id, match);
+  return { draft, match };
+}
 
 async function readDraft(email: JourneyEmail): Promise<PatientDraft> {
   const documents: ReadDocument[] = [];
@@ -68,13 +98,20 @@ export async function registerFromWaitingMail(): Promise<void> {
   try {
     const { data } = await axiosClient.get<JourneyEmail[]>("/gmail/unmatched");
     // Oldest first.
-    const waiting = data.filter((email) => email.senderType === "UNKNOWN" && email.attachments.length > 0 && !attempted.has(email._id)).reverse();
+    // Patients' own mail is included: a returning patient whose earlier claim is finished has no open journey to file it on.
+    const waiting = data.filter((email) => (email.senderType === "UNKNOWN" || email.senderType === "PATIENT") && email.attachments.length > 0 && !attempted.has(email._id)).reverse();
     for (const email of waiting.slice(0, emailsPerRun)) {
       attempted.add(email._id);
       notes.set(email._id, "Reading the documents…");
       announce("mail-updated");
       try {
-        const draft = await draftFor(email);
+        // The ID number is checked first, whoever sent the email.
+        const { draft, match } = await checkEmail(email);
+        if (match) continue;
+        if (email.senderType !== "UNKNOWN") {
+          notes.delete(email._id);
+          continue;
+        }
         if (!draft.fullName || !draft.uhid) {
           const missing = [!draft.fullName && "full name", !draft.uhid && "12-digit ID number"].filter(Boolean).join(" and ");
           notes.set(email._id, `Not registered automatically: no ${missing} could be read. Use Register New Patient to complete it.`);
@@ -97,7 +134,11 @@ export async function registerFromWaitingMail(): Promise<void> {
         window.dispatchEvent(new CustomEvent("patient-from-mail", { detail: response.data.patientName }));
         announce("claims-updated");
       } catch (failure) {
-        notes.set(email._id, errorMessage(failure, "The patient could not be registered from this email."));
+        const existing = (failure as { response?: { data?: { existingPatient?: unknown } } }).response?.data?.existingPatient;
+        const draft = existing ? await draftFor(email).catch(() => null) : null;
+        const match = draft?.uhid ? await findRegistered(draft.uhid).catch(() => null) : null;
+        if (match) noteMatch(email._id, match);
+        else notes.set(email._id, errorMessage(failure, "The patient could not be registered from this email."));
       } finally {
         announce("mail-updated");
       }

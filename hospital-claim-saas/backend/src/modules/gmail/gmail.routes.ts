@@ -5,6 +5,7 @@ import { UserRole } from "../../types/workflow.types";
 import {
   assign,
   attachmentContent,
+  attachToPatient,
   authUrl,
   dismiss,
   getContacts,
@@ -36,6 +37,7 @@ router.get("/unmatched", requireGmailAccount, unmatched);
 router.post("/unmatched/:id/assign", requireGmail, assign);
 router.get("/unmatched/:id/attachments/:index", requireGmail, attachmentContent);
 router.post("/unmatched/:id/register", requireGmail, registerFromEmail);
+router.post("/unmatched/:id/attach", requireGmail, attachToPatient);
 router.delete("/unmatched/:id", requireGmailAccount, dismiss);
 router.get("/contacts", getContacts);
 router.put("/contacts", allowRoles(UserRole.ADMIN), requireGmailAccount, saveContacts);

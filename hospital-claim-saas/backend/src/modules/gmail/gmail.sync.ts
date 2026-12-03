@@ -85,6 +85,7 @@ async function buildContext(hospitalId: string, ownAddress: string): Promise<Con
       patientName: claim?.patient.name ?? patient?.fullName ?? "",
       uhid: (claim?.patient.patientId ?? patient?.uhid ?? "").replace(/\D/g, ""),
       patientEmail: patientEmailOf(journey, patient),
+      otherEmails: patient?.otherEmails ?? [],
       policyNumber: claim?.policy.policyNumber || journey.data.fields?.["1"]?.policyNumber,
       requestedTo: journey.data.hospital?.requestedTo?.toLowerCase(),
       submittedTo: journey.data.insurer?.submittedTo?.toLowerCase(),
@@ -94,7 +95,7 @@ async function buildContext(hospitalId: string, ownAddress: string): Promise<Con
   const open = new Set(candidates.filter((item) => !item.closed).map((item) => item.journeyId));
   const addresses = [
     ...contacts.map((contact) => contact.email),
-    ...candidates.filter((item) => !item.closed).flatMap((item) => [item.patientEmail, item.requestedTo, item.submittedTo]),
+    ...candidates.filter((item) => !item.closed).flatMap((item) => [item.patientEmail, ...(item.otherEmails ?? []), item.requestedTo, item.submittedTo]),
   ].filter((value): value is string => Boolean(value)).map((value) => value.toLowerCase());
 
   return {

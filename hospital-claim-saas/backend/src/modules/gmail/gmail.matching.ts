@@ -13,6 +13,8 @@ export interface MatchCandidate {
   patientName: string;
   uhid: string;
   patientEmail?: string;
+  /** Other addresses the patient has written from. */
+  otherEmails?: string[];
   policyNumber?: string;
   requestedTo?: string;
   submittedTo?: string;
@@ -26,9 +28,12 @@ export interface MatchContext {
   insurerAddresses: Set<string>;
 }
 
+const ownsAddress = (item: MatchCandidate, address: string): boolean =>
+  item.patientEmail === address || (item.otherEmails ?? []).includes(address);
+
 export function senderType(from: string, context: MatchContext): SenderType {
   const address = addressOf(from);
-  if (context.candidates.some((item) => item.patientEmail === address)) return "PATIENT";
+  if (context.candidates.some((item) => ownsAddress(item, address))) return "PATIENT";
   if (context.insurerAddresses.has(address) || context.candidates.some((item) => item.submittedTo === address)) return "INSURER";
   if (context.hospitalAddresses.has(address) || context.candidates.some((item) => item.requestedTo === address)) return "HOSPITAL";
   return "UNKNOWN";
@@ -56,11 +61,11 @@ export function matchJourney(
   const tagged = context.candidates.filter((item) => tags.has(item.tag));
   if (tagged.length === 1) {
     // A patient may only post to their own journey.
-    return sender === "PATIENT" && tagged[0].patientEmail !== addressOf(message.from) ? null : tagged[0].journeyId;
+    return sender === "PATIENT" && !ownsAddress(tagged[0], addressOf(message.from)) ? null : tagged[0].journeyId;
   }
 
   const open = context.candidates.filter((item) => !item.closed);
-  if (sender === "PATIENT") return only(open.filter((item) => item.patientEmail === addressOf(message.from)));
+  if (sender === "PATIENT") return only(open.filter((item) => ownsAddress(item, addressOf(message.from))));
 
   const flat = squash(text);
   const byPolicy = open.filter((item) => squash(item.policyNumber ?? "").length >= 5 && flat.includes(squash(item.policyNumber!)));

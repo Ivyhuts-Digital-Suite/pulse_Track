@@ -15,7 +15,9 @@ import {
   replaceContacts,
   type EmailContact,
 } from "../../repositories/email.repository";
-import { findJourney, saveJourneyData } from "../../repositories/journey.repository";
+import { findJourney, findOpenPatientJourney, insertJourney, saveJourneyData } from "../../repositories/journey.repository";
+import { findPatientByUhid, findTenantPatient, linkPatientEmail } from "../../repositories/patient.repository";
+import { currentEpisode, openEpisodes } from "../journeys/journey.episodes";
 import { isId } from "../../repositories/shared";
 import { UserRole } from "../../types/workflow.types";
 import { recordAuditEvent } from "../audit/audit.service";
@@ -246,7 +248,13 @@ export async function registerFromEmail(req: Request, res: Response, next: NextF
       verificationMethod: reviewed ? given.verificationMethod ?? "MANUAL" : "OCR",
     }, { requestHospital: reviewed });
     if (!created?.journey) {
-      res.status(409).json({ message: "A patient with this ID number is already registered. Assign the email to them instead." });
+      const existing = await findPatientByUhid(req.user!.hospitalId, uhid);
+      res.status(409).json({
+        message: existing
+          ? `This ID number is already registered to ${existing.fullName}. Attach the email to them instead.`
+          : "A patient with this ID number is already registered. Attach the email to them instead.",
+        existingPatient: existing ? { patientId: existing._id, fullName: existing.fullName } : undefined,
+      });
       return;
     }
     const journeyId = created.journey._id;
@@ -266,6 +274,52 @@ export async function registerFromEmail(req: Request, res: Response, next: NextF
       });
     await recordAuditEvent(req.user!, journeyId, "PATIENT_REGISTERED_FROM_EMAIL", { reviewed });
     res.status(201).json({ journeyId, patientName: created.patient.fullName, filed, hospitalRequest: created.hospitalRequest });
+  } catch (error) {
+    next(error);
+  }
+}
+
+const attachSchema = z.object({
+  patientId: z.string().regex(/^[a-f\d]{24}$/i),
+  /** Starts a new six-stage journey for a new illness or admission. */
+  newEpisode: z.boolean(),
+}).strict();
+
+/** Files a waiting message on a registered patient's current journey, or a new one when theirs are finished. */
+export async function attachToPatient(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const emailId = String(req.params.id);
+    const parsed = attachSchema.safeParse(req.body);
+    if (!isId(emailId) || !parsed.success) {
+      res.status(400).json({ message: "Choose the patient to attach the email to" });
+      return;
+    }
+    if (!canEditStage(req.user!.role, 1)) {
+      res.status(403).json({ message: "Your role cannot file patient documents" });
+      return;
+    }
+    const hospitalId = req.user!.hospitalId;
+    const { patientId, newEpisode } = parsed.data as { patientId: string; newEpisode: boolean };
+    const [email, patient] = await Promise.all([findEmail(emailId, hospitalId), findTenantPatient(patientId, hospitalId)]);
+    if (!email || email.journeyId || email.direction !== "INBOUND" || !patient) {
+      res.status(404).json({ message: "That message or patient was not found" });
+      return;
+    }
+    let journey = newEpisode ? null : currentEpisode(await openEpisodes(hospitalId, patient._id));
+    let started = false;
+    if (!journey) {
+      journey = await insertJourney({ hospitalId, patientId: patient._id });
+      started = Boolean(journey);
+      // A journey waiting for its claim already exists; that is the new episode.
+      journey ??= await findOpenPatientJourney(patient._id, hospitalId);
+    }
+    if (!journey || await assignUnmatched(hospitalId, emailId, journey._id, 1, "PATIENT") === "missing") {
+      res.status(409).json({ message: "The email could not be attached. Refresh and try again." });
+      return;
+    }
+    await linkPatientEmail(patient._id, hospitalId, email.fromAddress);
+    await recordAuditEvent(req.user!, journey.claimId ?? journey._id, "EMAIL_ATTACHED_TO_PATIENT", { newEpisode: started });
+    res.json({ journeyId: journey._id, patientName: patient.fullName, newEpisode: started });
   } catch (error) {
     next(error);
   }

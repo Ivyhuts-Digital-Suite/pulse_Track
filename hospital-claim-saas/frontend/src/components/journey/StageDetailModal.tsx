@@ -8,6 +8,7 @@ import { allowedMimeTypes, maximumFileSize } from "../../data/documents";
 import { decisionOptions, type DetailField } from "../../data/stageFields";
 import { extractFromDocument } from "../../lib/ocr/documentText";
 import { compressImage } from "../../lib/ocr/imagePrep";
+import { extractStageFields } from "../../lib/ocr/stageExtractors";
 import { fileKindLabels, stageTitles, type ClaimPrefill, type FileKind, type JourneyDetail, type JourneyFile, type StageNumber, type SyncResult } from "../../types/journey";
 import { EmailThread } from "./EmailThread";
 import { JourneyPath } from "./JourneyPath";
@@ -79,6 +80,65 @@ export function StageDetailModal({
     setDetail(data);
     return data;
   }, [base]);
+
+  const stageRef = useRef(stage);
+  stageRef.current = stage;
+  const editedRef = useRef(edited);
+  editedRef.current = edited;
+  const autoFilled = useRef(false);
+
+  /**
+   * Reads the stage 1 documents once when the pop-up opens and fills the details that are still empty.
+   * Saved values and anything typed are never replaced; the operator checks the result and saves.
+   */
+  const autoFillStageOne = useCallback(async (loaded: JourneyDetail): Promise<void> => {
+    const { group, fieldKeys } = stageSettings[1];
+    const documents = loaded.files
+      .filter((file) => file.stage === 1 && file.stored && !file.hidden)
+      // Policy details are taken from the policy card first.
+      .sort((a, b) => Number(b.kind === "POLICY_CARD") - Number(a.kind === "POLICY_CARD"));
+    const found: Record<string, string> = {};
+    let latest = loaded;
+    for (const file of documents) {
+      let fieldsFound: Record<string, string>;
+      if (file.rawText) {
+        fieldsFound = extractStageFields(group, file.rawText);
+      } else {
+        try {
+          const { data } = await axiosClient.get<Blob>(`${base}/files/${file._id}`, { responseType: "blob" });
+          const result = await extractFromDocument(data.type === file.mimeType ? data : new Blob([data], { type: file.mimeType }), group);
+          fieldsFound = result.fields;
+          const kept = Object.fromEntries(Object.entries(result.fields).filter(([key, value]) => value && fieldKeys.includes(key)));
+          // Kept with the file, so the document is not read again next time.
+          latest = (await axiosClient.patch<JourneyDetail>(`${base}/files/${file._id}`, { fields: kept, rawText: result.rawText.slice(0, 30000) })).data;
+        } catch {
+          continue;
+        }
+      }
+      for (const [key, value] of Object.entries(fieldsFound)) if (value && fieldKeys.includes(key) && !found[key]) found[key] = value;
+    }
+    if (!found.patientName && latest.patientName && latest.patientName !== "Unknown patient") found.patientName = latest.patientName;
+    if (latest !== loaded) setDetail(latest);
+    if (stageRef.current !== 1) return;
+    const saved = latest.data.fields?.["1"] ?? {};
+    const start = editedRef.current ?? saved;
+    const additions = Object.fromEntries(Object.entries(found).filter(([key]) => !start[key]));
+    const filled = Object.keys(additions).length;
+    // Applied to the latest typing, which may have changed while the documents were read.
+    if (filled) {
+      setEdited((previous) => {
+        const current = previous ?? saved;
+        return { ...current, ...Object.fromEntries(Object.entries(additions).filter(([key]) => !current[key])) };
+      });
+    }
+    if (filled) setNotice(`Filled ${filled} detail${filled === 1 ? "" : "s"} from the documents and the patient's profile. Check them, then save.`);
+  }, [base]);
+
+  useEffect(() => {
+    if (!detail || stage !== 1 || autoFilled.current || !detail.editableStages.includes(1)) return;
+    autoFilled.current = true;
+    void autoFillStageOne(detail).catch(() => undefined);
+  }, [autoFillStageOne, detail, stage]);
 
   useEffect(() => {
     refresh().catch((failure: unknown) => setError(errorMessage(failure, "Unable to load this journey.")));

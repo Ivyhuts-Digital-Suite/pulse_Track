@@ -11,6 +11,8 @@ export interface PatientRecord {
   gender?: string;
   address?: string;
   email?: string;
+  /** Further addresses the patient has sent documents from. */
+  otherEmails: string[];
   idVerificationReference: string;
   verificationMethod: "OCR" | "MANUAL";
   createdAt: Date;
@@ -18,7 +20,7 @@ export interface PatientRecord {
 }
 
 const columns = `p.id AS "_id", p.hospital_id AS "hospitalId", p.uhid, p.full_name AS "fullName",
-  p.date_of_birth AS "dateOfBirth", p.age, p.gender, p.address, p.email,
+  p.date_of_birth AS "dateOfBirth", p.age, p.gender, p.address, p.email, p.other_emails AS "otherEmails",
   p.id_verification_reference AS "idVerificationReference", p.verification_method AS "verificationMethod",
   p.created_at AS "createdAt", p.updated_at AS "updatedAt"`;
 
@@ -55,6 +57,29 @@ export async function insertPatient(
     ],
   );
   return compact(row);
+}
+
+/** The patient with this 12-digit ID number, if registered. One profile is kept per number. */
+export async function findPatientByUhid(hospitalId: string, uhid: string): Promise<PatientRecord | null> {
+  const [row] = await query<PatientRecord>(
+    `SELECT ${columns} FROM patients p WHERE p.hospital_id = $1 AND p.uhid = $2`,
+    [hospitalId, uhid],
+  );
+  return row ? compact(row) : null;
+}
+
+/** Records an address the patient wrote from: as their email when they have none, otherwise as another address. */
+export async function linkPatientEmail(id: string, hospitalId: string, address: string, client?: Queryable): Promise<void> {
+  await query(
+    `UPDATE patients SET
+       email = COALESCE(email, $3),
+       other_emails = CASE WHEN email IS NULL OR email = $3 OR $3 = ANY(other_emails) THEN other_emails
+                           ELSE array_append(other_emails, $3) END,
+       updated_at = now()
+     WHERE id = $1 AND hospital_id = $2`,
+    [id, hospitalId, address.toLowerCase()],
+    client,
+  );
 }
 
 export async function setPatientEmail(id: string, hospitalId: string, email: string, client?: Queryable): Promise<void> {
