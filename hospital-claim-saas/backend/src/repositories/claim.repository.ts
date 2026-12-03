@@ -10,6 +10,8 @@ export interface ClaimDocumentRecord {
   size: number;
   docType: string;
   journeyStep?: string;
+  /** Absent on documents stored before sources were tracked; those were uploaded by staff. */
+  source?: "OPERATOR" | "EMAIL";
   stage: WorkflowStage;
   uploadedBy: string;
   uploadedAt: Date | string;

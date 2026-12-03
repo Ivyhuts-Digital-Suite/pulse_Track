@@ -67,6 +67,19 @@ CREATE TABLE IF NOT EXISTS claim_files (
   created_at   timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS claim_step_records (
+  claim_id     text NOT NULL REFERENCES claim_cases(id) ON DELETE CASCADE,
+  step_key     text NOT NULL,
+  document_id  text,
+  fields       jsonb NOT NULL DEFAULT '{}',
+  raw_text     text NOT NULL DEFAULT '',
+  source       text NOT NULL DEFAULT 'OPERATOR' CHECK (source IN ('OPERATOR', 'EMAIL')),
+  status       text NOT NULL CHECK (status IN ('DONE', 'HOLD', 'DENIED', 'WAITING')),
+  saved_by     text NOT NULL,
+  saved_at     timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (claim_id, step_key)
+);
+
 CREATE TABLE IF NOT EXISTS chat_messages (
   id             text PRIMARY KEY,
   hospital_id    text NOT NULL REFERENCES hospitals(id),

@@ -3,6 +3,8 @@
   "private": true,
   "scripts": {
     "dev": "npm run dev --prefix hospital-claim-saas",
+    "dev:backend": "npm run dev --prefix hospital-claim-saas/backend",
+    "dev:frontend": "npm run dev --prefix hospital-claim-saas/frontend",
     "seed": "npm run seed --prefix hospital-claim-saas",
     "install:all": "npm install --include=dev --prefix hospital-claim-saas/backend && npm install --include=dev --prefix hospital-claim-saas/frontend",
     "build": "npm install --include=dev --prefix hospital-claim-saas/backend && npm install --include=dev --prefix hospital-claim-saas/frontend && npm run build --prefix hospital-claim-saas/backend && npm run build --prefix hospital-claim-saas/frontend"

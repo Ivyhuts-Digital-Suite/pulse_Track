@@ -116,6 +116,7 @@ export interface ClaimDocument {
   size: number;
   docType: "ID_PROOF" | "POLICY_CARD" | "CLINICAL_REPORT" | "PRE_AUTH_LETTER" | "DISCHARGE_SUMMARY" | "FINAL_BILL" | "OTHER";
   journeyStep?: string;
+  source?: "OPERATOR" | "EMAIL";
   stage: WorkflowStage;
   uploadedBy: string | { _id: string; name: string; role: UserRole };
   uploadedAt: string;
@@ -143,6 +144,20 @@ export interface StepDocument {
   journeyStep: string;
 }
 
+export type StepRecordStatus = "DONE" | "HOLD" | "DENIED" | "WAITING";
+
+export interface StepDetail {
+  canEdit: boolean;
+  documents: ClaimDocument[];
+  record: {
+    documentId: string | null;
+    fields: Record<string, string>;
+    rawText: string;
+    status: StepRecordStatus;
+    savedAt: string;
+  } | null;
+}
+
 export interface PatientClaimJourney {
   claimId: string;
   claimNumber: string;
@@ -151,6 +166,7 @@ export interface PatientClaimJourney {
   holdState?: "NOT_ELIGIBLE" | "DENIED" | "AWAITING_INSURER" | null;
   enhancementRequested?: boolean | null;
   stepDocuments?: StepDocument[];
+  stepRecords?: Array<{ stepKey: string; status: StepRecordStatus }>;
   patientShare?: number | null;
   actionLabel?: string;
   patientProfile?: {

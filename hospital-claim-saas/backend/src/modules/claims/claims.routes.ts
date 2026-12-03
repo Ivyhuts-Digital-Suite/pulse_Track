@@ -10,6 +10,9 @@ import {
   downloadClaimDocument,
   getClaimJourneys,
   getClaim,
+  getStepDetail,
+  saveStepDetail,
+  unlinkStepDocument,
   listClaims,
   stageCounts,
   uploadClaimDocument as saveClaimDocument,
@@ -24,6 +27,9 @@ router.post("/", allowRoles(UserRole.ADMIN, UserRole.FRONT_DESK, UserRole.TPA_DE
 router.post("/:id/documents", uploadClaimDocument, saveClaimDocument);
 router.get("/:id/documents/:docId/file", downloadClaimDocument);
 router.delete("/:id/documents/:docId", deleteClaimDocument);
+router.get("/:id/steps/:stepKey", getStepDetail);
+router.put("/:id/steps/:stepKey", saveStepDetail);
+router.delete("/:id/steps/:stepKey/documents/:docId", unlinkStepDocument);
 router.get("/:id", getClaim);
 router.patch("/:id/stage", advanceClaim);
 

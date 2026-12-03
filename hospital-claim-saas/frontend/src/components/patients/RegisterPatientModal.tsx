@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from "react";
 import { Eye, Lock, Upload, X } from "lucide-react";
-import Tesseract from "tesseract.js";
 import { axiosClient } from "../../api/axiosClient";
+import { readAadhaarImage } from "../../lib/ocr/aadhaar";
+import { loadImage } from "../../lib/ocr/imagePrep";
 
 interface PatientData {
   fullName: string;
@@ -32,341 +33,9 @@ function calculateAge(dateOfBirth: string): string {
   return String(Math.max(0, age));
 }
 
-function extractAadhaarUhid(text: string): string {
-  for (const line of text.split(/\r?\n/)) {
-    if (
-      /\bVID\b/i.test(line) ||
-      /\d{4}\s+\d{4}\s+\d{4}\s+\d{4}/.test(line) ||
-      /\b\d{4}\/\d{5}\/\d{5}\b/.test(line) ||
-      /\benrol(?:l)?ment\b/i.test(line)
-    ) continue;
-    const match = line.match(/\b[2-9]\d{3}[\s.-]?\d{4}[\s.-]?\d{4}\b/) ??
-      line.match(/\b[2-9]\d{11}\b/);
-    if (!match) continue;
-    const digits = match[0].replace(/\D/g, "");
-    if (digits.length === 12) {
-      return `${digits.slice(0, 4)} ${digits.slice(4, 8)} ${digits.slice(8)}`;
-    }
-  }
-  return "";
-}
-
 function formatEditableAadhaar(value: string): string {
   const digits = value.replace(/\D/g, "").slice(0, 12);
   return digits.replace(/(\d{4})(?=\d)/g, "$1 ").trim();
-}
-
-async function recognizeUniformText(image: string): Promise<string> {
-  const worker = await Tesseract.createWorker("eng", undefined, undefined, "--psm 6");
-  try {
-    const result = await worker.recognize(image);
-    return result.data.text;
-  } finally {
-    await worker.terminate();
-  }
-}
-
-function preprocessRegion(img: HTMLImageElement, sx: number, sy: number, sw: number, sh: number): string {
-  const sourceX = sx * img.naturalWidth;
-  const sourceY = sy * img.naturalHeight;
-  const sourceWidth = sw * img.naturalWidth;
-  const sourceHeight = sh * img.naturalHeight;
-  const padding = 24;
-  const scale = 3;
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(sourceWidth * scale) + padding * 2);
-  canvas.height = Math.max(1, Math.round(sourceHeight * scale) + padding * 2);
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (!context) throw new Error("Canvas image processing is unavailable.");
-  context.fillStyle = "#FFFFFF";
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.imageSmoothingEnabled = true;
-  context.imageSmoothingQuality = "high";
-  context.drawImage(
-    img,
-    sourceX,
-    sourceY,
-    sourceWidth,
-    sourceHeight,
-    padding,
-    padding,
-    Math.round(sourceWidth * scale),
-    Math.round(sourceHeight * scale),
-  );
-  const image = context.getImageData(0, 0, canvas.width, canvas.height);
-  for (let index = 0; index < image.data.length; index += 4) {
-    const gray = Math.round(image.data[index] * 0.299 + image.data[index + 1] * 0.587 + image.data[index + 2] * 0.114);
-    const contrasted = Math.max(0, Math.min(255, 128 + (gray - 128) * 1.45));
-    image.data[index] = contrasted;
-    image.data[index + 1] = contrasted;
-    image.data[index + 2] = contrasted;
-  }
-  context.putImageData(image, 0, 0);
-  return canvas.toDataURL("image/png");
-}
-
-const aadhaarHeaderTerms = [
-  "GOVERNMENT",
-  "INDIA",
-  "UNIQUE",
-  "IDENTIFICATION",
-  "AUTHORITY",
-  "UIDAI",
-  "AAM",
-  "AADMI",
-  "ADHIKAR",
-  "AADHAAR",
-  "AADHAR",
-  "MAZHE",
-  "OLAKH",
-  "MERA",
-  "PEHCHAN",
-  "INFORMATION",
-  "PROOF OF IDENTITY",
-  "CITIZENSHIP",
-  "ELECTRONICALLY GENERATED",
-  "ENROLMENT",
-  "ENROLLMENT",
-  "ISSUE DATE",
-  "DOWNLOAD DATE",
-  "SIGNATURE VALID",
-  "VID",
-  "HELP@",
-  "WWW.",
-  "1947",
-  "DOWNLOAD",
-];
-
-const nameBlockedTerms = [
-  ...aadhaarHeaderTerms,
-  "DOB",
-  "YEAR OF BIRTH",
-  "YOB",
-  "MALE",
-  "FEMALE",
-  "TRANSGENDER",
-  "ADDRESS",
-];
-
-function normalizeOcrLines(text: string): string[] {
-  const cleanedSymbols = text.replace(/[|_~•=]/g, " ");
-  return cleanedSymbols
-    .split(/\r?\n/)
-    .map((line) => line.replace(/\s+/g, " ").trim())
-    .filter(Boolean);
-}
-
-function containsTerm(line: string, terms: string[]): boolean {
-  return terms.some((term) => {
-    const escapedTerm = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const leftBoundary = "(^|[^A-Z0-9])";
-    const rightBoundary = /[A-Z0-9]$/i.test(term) ? "(?=$|[^A-Z0-9])" : "";
-    return new RegExp(`${leftBoundary}${escapedTerm}${rightBoundary}`, "i").test(line);
-  });
-}
-
-function isGuardianLine(line: string): boolean {
-  return /^(?:S\/O|D\/O|W\/O|C\/O|FATHER|HUSBAND|MOTHER|ADDRESS|TO)\b/i.test(line.trim());
-}
-
-function hasReadableEnglish(line: string): boolean {
-  const englishLetters = (line.match(/[A-Za-z]/g) ?? []).length;
-  const nonAscii = (line.match(/[^\x00-\x7F]/g) ?? []).length;
-  return englishLetters >= 3 && englishLetters / Math.max(1, englishLetters + nonAscii) >= 0.55;
-}
-
-function cleanAddressText(value: string): string {
-  return value
-    .replace(/[§~|_;]/g, " ")
-    .replace(/,{2,}/g, ",")
-    .replace(/\.{2,}/g, ".")
-    .replace(/\b[A-Za-z]\b/g, " ")
-    .replace(/\s+([,.;])/g, "$1")
-    .replace(/([,.;])(?=\S)/g, "$1 ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function cleanExtractedAddress(value: string): string {
-  let cleaned = value
-    .replace(/[`~|_§•;]/g, " ")
-    .replace(/\s*[\(\)\[\]\{\}]\s*/g, " ")
-    .replace(/,{2,}/g, ",")
-    .replace(/\b([A-Za-z])\b/g, " ")
-    .replace(/\b(\d+)\s+(st|nd|rd|th)\b/gi, "$1$2")
-    .replace(/\bH\s*No\.?\b/gi, "H. No.")
-    .replace(/\bPlot\s*No\.?\b/gi, "Plot No.")
-    .replace(/\bFlat\s*No\.?\b/gi, "Flat No.")
-    .replace(/\bSector\b/gi, "Sector")
-    .replace(/\bPhase\b/gi, "Phase")
-    .replace(/\bWard\b/gi, "Ward")
-    .replace(/\bDist(?:rict)?\.?\b/gi, "Dist.")
-    .replace(/\bP\s*O\.?\b/gi, "PO")
-    .replace(/\bS\s*\/\s*[Oo0]\b/gi, "S/O:")
-    .replace(/\bD\s*\/\s*[Oo0]\b/gi, "D/O:")
-    .replace(/\bW\s*\/\s*[Oo0]\b/gi, "W/O:")
-    .replace(/\bC\s*\/\s*[Oo0]\b/gi, "C/O:")
-    .replace(/^[^A-Za-z]*(?:55\/0|S5\/0|5\/0|S0)\s*:?\s*/i, "S/O:")
-    .replace(/^[^A-Za-z]*(?:D5\/0|D0)\s*:?\s*/i, "D/O:")
-    .replace(/^[^A-Za-z]*(?:W5\/0|W0)\s*:?\s*/i, "W/O:")
-    .replace(/^[^A-Za-z]*(?:C5\/0|C0)\s*:?\s*/i, "C/O:")
-    .replace(/\s+([,])/g, "$1")
-    .replace(/,\s*,+/g, ", ")
-    .replace(/\s{2,}/g, " ")
-    .trim();
-
-  const stops: number[] = [];
-  const pin = /\b[1-9][0-9]{5}\b/.exec(cleaned);
-  if (pin) stops.push(pin.index + pin[0].length);
-  const internationalPostal = /\b(?:[A-Z][0-9][A-Z]\s?[0-9][A-Z][0-9]|\d{5}(?:-\d{4})?)\b/i.exec(cleaned);
-  if (internationalPostal) stops.push(internationalPostal.index + internationalPostal[0].length);
-  for (const pattern of [
-    /\bVID\b/i,
-    /\b1947\b/,
-    /\bhelp@[^\s]+/i,
-    /\bwww\.[^\s]+/i,
-    /\b(?:\+?\d[\d\s-]{8,}\d)\b/,
-  ]) {
-    const match = pattern.exec(cleaned);
-    if (match) stops.push(match.index);
-  }
-  if (stops.length > 0) {
-    cleaned = cleaned.slice(0, Math.min(...stops)).trim();
-  }
-  return cleaned
-    .replace(/\s+,/g, ",")
-    .replace(/,\s*,+/g, ", ")
-    .replace(/\s{2,}/g, " ")
-    .replace(/^[,.\s]+|[,.\s]+$/g, "")
-    .trim();
-}
-
-function formatPersonName(value: string): string {
-  return value.toLocaleLowerCase().replace(/\b[a-z]/g, (letter) => letter.toLocaleUpperCase());
-}
-
-function isNameCandidate(value: string): boolean {
-  const sourceLine = value.replace(/^name\s*[:\-]?\s*/i, "").trim();
-  if (containsTerm(sourceLine, nameBlockedTerms) || isGuardianLine(sourceLine) || !hasReadableEnglish(sourceLine)) return false;
-  let candidate = sourceLine.replace(/[^A-Za-z\s.]/g, " ").replace(/\s+/g, " ").trim();
-  candidate = candidate.replace(/^([A-Za-z]{1,2}\s+)+(?=[A-Za-z][A-Za-z]{2,})/, "").trim();
-  if (!candidate.split(/\s+/).some((word) => word.replace(/\./g, "").length >= 3)) return false;
-  return !containsTerm(candidate, nameBlockedTerms) &&
-    !isGuardianLine(candidate) &&
-    hasReadableEnglish(candidate) &&
-    /^[A-Za-z][A-Za-z\s.]{1,45}$/.test(candidate);
-}
-
-function extractMailingBlockName(text: string): string | undefined {
-  const lines = normalizeOcrLines(text);
-  const toLineIndex = lines.findIndex((line) => /^TO\b/i.test(line));
-  if (toLineIndex < 0) return undefined;
-  const toLineName = lines[toLineIndex].replace(/^TO\b\s*[:\-]?\s*/i, "").trim();
-  const candidates = [toLineName, ...lines.slice(toLineIndex + 1, toLineIndex + 4)].filter(Boolean);
-  for (const line of candidates) {
-    if (/^(?:S\/O|D\/O|W\/O|C\/O|ADDRESS)\b/i.test(line)) break;
-    if (isNameCandidate(line)) {
-      const cleanName = line.replace(/^name\s*[:\-]?\s*/i, "").replace(/[^A-Za-z\s.]/g, " ").replace(/\s+/g, " ").trim();
-      const withoutArtifacts = cleanName.replace(/^([A-Za-z]{1,2}\s+)+(?=[A-Za-z][A-Za-z]{2,})/, "").trim();
-      return formatPersonName(withoutArtifacts);
-    }
-  }
-  return undefined;
-}
-
-function parseFullCardText(primaryText: string, secondaryText = ""): Partial<PatientData> {
-  const primaryLines = normalizeOcrLines(primaryText);
-  const secondaryLines = normalizeOcrLines(secondaryText);
-  const allLines = [...primaryLines, ...secondaryLines];
-
-  let uhid = "";
-  for (const line of allLines) {
-    if (/\bVID\b/i.test(line) || /\b(?:enrol(?:l)?ment)\b/i.test(line) || /\d{4}\/\d{5}\/\d{5}/.test(line)) continue;
-    const match = line.match(/\b[2-9]\d{3}[\s.-]?\d{4}[\s.-]?\d{4}\b/) ??
-      line.match(/\b[2-9]\d{11}\b/);
-    if (match) {
-      uhid = match[0].replace(/\D/g, "");
-      if (uhid.length === 12) break;
-    }
-  }
-
-  const dobLabelPattern = /(?:\bDOB\b|\bD\.?\s*O\.?\s*B\.?\b|\bDate\s+of\s+Birth\b|\bYear\s+of\s+Birth\b|\bYOB\b)/i;
-  const dobLineIndex = primaryLines.findIndex((line) => dobLabelPattern.test(line));
-  let fullName: string | undefined;
-  if (dobLineIndex > 0) {
-    for (let index = dobLineIndex - 1; index >= Math.max(0, dobLineIndex - 2); index -= 1) {
-      if (isNameCandidate(primaryLines[index])) {
-        const candidate = primaryLines[index].replace(/^name\s*[:\-]?\s*/i, "").replace(/[^A-Za-z\s.]/g, " ").replace(/\s+/g, " ").trim();
-        fullName = formatPersonName(candidate);
-        break;
-      }
-    }
-  }
-  if (!fullName) fullName = extractMailingBlockName(primaryText);
-
-  let dateOfBirth = "";
-  if (dobLineIndex >= 0) {
-    const dobLine = primaryLines[dobLineIndex];
-    const dateMatch = dobLine.match(/(\d{2}[\/.-]\d{2}[\/.-]\d{4})/);
-    if (dateMatch) {
-      const [day, month, year] = dateMatch[1].split(/[\/.-]/);
-      const candidate = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
-      if (
-        Number(year) >= 1900 &&
-        Number(year) <= new Date().getFullYear() &&
-        candidate.getUTCFullYear() === Number(year) &&
-        candidate.getUTCMonth() === Number(month) - 1 &&
-        candidate.getUTCDate() === Number(day)
-      ) dateOfBirth = `${year}-${month}-${day}`;
-    } else {
-      const yobMatch = dobLine.match(/(?:Year\s+of\s+Birth|YOB)\s*[:\-]?\s*(\d{4})/i);
-      if (yobMatch) {
-        const year = Number(yobMatch[1]);
-        if (year >= 1900 && year <= new Date().getFullYear()) dateOfBirth = `${yobMatch[1]}-01-01`;
-      }
-    }
-  }
-
-  const text = `${primaryText}\n${secondaryText}`;
-  const gender = /(?:\btransgender\b|ट्रांसजेंडर)/i.test(text)
-    ? "OTHER"
-    : /\bfemale\b/i.test(text) || /(?:महिला|स्त्री)/.test(text)
-      ? "FEMALE"
-      : /\bmale\b/i.test(text) || /(?:पुरुष|नर)/.test(text)
-        ? "MALE"
-        : "";
-
-  const addressSourceLines = secondaryLines.length > 0 ? secondaryLines : primaryLines;
-  const addressIndex = addressSourceLines.findIndex((line) =>
-    /address\s*[:\-]?/i.test(line) || /^(?:S\/O|D\/O|W\/O|C\/O)\b/i.test(line),
-  );
-  let address = "";
-  if (addressIndex >= 0) {
-    const addressLines: string[] = [];
-    for (const line of addressSourceLines.slice(addressIndex, addressIndex + 12)) {
-      if (/\b(?:VID|1947|DOWNLOAD|MOBILE|HELP@|WWW\.)\b/i.test(line)) break;
-      const cleaned = line
-        .replace(/^.*?address\s*[:\-]?\s*/i, "")
-        .replace(/[`~|_§•;\(\)\[\]\{\}]/g, " ")
-        .replace(/(\d)\s+(st|nd|rd|th)\b/gi, "$1$2")
-        .replace(/\s{2,}/g, " ")
-        .trim();
-      if (!cleaned) continue;
-      addressLines.push(cleaned);
-      const pinMatch = /\b[1-9][0-9]{5}\b/.exec(cleaned);
-      if (pinMatch) break;
-    }
-    address = cleanExtractedAddress(cleanAddressText(addressLines.join(", ")));
-  }
-
-  return {
-    fullName,
-    dateOfBirth,
-    age: dateOfBirth ? calculateAge(dateOfBirth) : undefined,
-    gender,
-    address,
-    uhid: uhid ? `${uhid.slice(0, 4)} ${uhid.slice(4, 8)} ${uhid.slice(8)}` : undefined,
-  } as Partial<PatientData>;
 }
 
 export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _wardOptions, insurerOptions: _insurerOptions, tpaOptions: _tpaOptions, tpaLabels: _tpaLabels, diagnosisOptions: _diagnosisOptions }: Props) {
@@ -385,22 +54,6 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
     if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
   }, [imagePreviewUrl]);
 
-  function loadImageElement(file: File): Promise<HTMLImageElement> {
-    return new Promise((resolve, reject) => {
-      const sourceUrl = URL.createObjectURL(file);
-      const img = new Image();
-      img.onload = () => {
-        URL.revokeObjectURL(sourceUrl);
-        resolve(img);
-      };
-      img.onerror = () => {
-        URL.revokeObjectURL(sourceUrl);
-        reject(new Error("Unable to load the selected image."));
-      };
-      img.src = sourceUrl;
-    });
-  }
-
   async function scanFile(file: File): Promise<void> {
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
       setOcrError("Upload a JPG, PNG, or WEBP Aadhaar image.");
@@ -414,46 +67,23 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
     setOcrCompleted(false);
     setPatient({ fullName: "", dateOfBirth: "", age: "", gender: "", address: "", uhid: "" });
     try {
-      const img = await loadImageElement(file);
-      const ratio = img.naturalWidth / img.naturalHeight;
-      let primaryText = "";
-      let secondaryText = "";
-
-      if (ratio > 1.65) {
-        [primaryText, secondaryText] = await Promise.all([
-          recognizeUniformText(preprocessRegion(img, 0, 0, 0.50, 1)),
-          recognizeUniformText(preprocessRegion(img, 0.50, 0, 0.50, 1)),
-        ]);
-      } else if (ratio < 0.85) {
-        [primaryText, secondaryText] = await Promise.all([
-          recognizeUniformText(preprocessRegion(img, 0, 0.15, 0.50, 0.81)),
-          recognizeUniformText(preprocessRegion(img, 0.50, 0.65, 0.48, 0.31)),
-        ]);
-      } else {
-        primaryText = (await Tesseract.recognize(
-          preprocessRegion(img, 0, 0, 1, 1),
-          "eng",
-        )).data.text;
-      }
+      const card = await readAadhaarImage(await loadImage(file));
       if (scanSequenceRef.current !== scanId) return;
-      const parsed = parseFullCardText(primaryText, secondaryText);
-      const extractedUhid = parsed.uhid ||
-        extractAadhaarUhid(`${primaryText}\n${secondaryText}`);
       const extracted = [
-        parsed.fullName ? "Name" : "",
-        parsed.dateOfBirth ? "DOB" : "",
-        parsed.gender ? "Gender" : "",
-        parsed.address ? "Address" : "",
-        extractedUhid ? "Aadhaar No." : "",
+        card.fullName ? "Name" : "",
+        card.dateOfBirth ? "DOB" : "",
+        card.gender ? "Gender" : "",
+        card.address ? "Address" : "",
+        card.uhid ? (card.uhidChecked ? "Aadhaar No." : "Aadhaar No. (check digit failed, verify)") : "",
       ].filter(Boolean);
       setPatient((previous) => ({
         ...previous,
-        fullName: parsed.fullName?.trim() || previous.fullName,
-        dateOfBirth: parsed.dateOfBirth || previous.dateOfBirth,
-        gender: parsed.gender || previous.gender,
-        address: parsed.address?.trim() || previous.address,
-        age: parsed.dateOfBirth ? calculateAge(parsed.dateOfBirth) : previous.age,
-        uhid: extractedUhid || previous.uhid,
+        fullName: card.fullName || previous.fullName,
+        dateOfBirth: card.dateOfBirth || previous.dateOfBirth,
+        gender: card.gender || previous.gender,
+        address: card.address || previous.address,
+        age: card.dateOfBirth ? calculateAge(card.dateOfBirth) : previous.age,
+        uhid: card.uhid || previous.uhid,
       }));
       setExtractionStatus(extracted.length
         ? extracted.length >= 3 ? `Extracted: ${extracted.join(", ")}` : `Partial scan — extracted ${extracted.join(", ")}; please verify remaining fields`
@@ -605,7 +235,7 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
                 <div><dt className="text-xs text-slate-500">Date of Birth / Age</dt><dd className="font-medium">{patient.dateOfBirth || "Not detected"}{patient.age ? ` · ${patient.age} years` : ""}</dd></div>
                 <div><dt className="text-xs text-slate-500">Gender</dt><dd className="font-medium">{patient.gender || "Not detected"}</dd></div>
                 <div><dt className="text-xs text-slate-500">Address</dt><dd className="whitespace-pre-wrap font-medium">{patient.address || "Not detected"}</dd></div>
-                <div><dt className="text-xs text-slate-500">Verification reference</dt><dd className="font-medium">{ocrCompleted ? "Aadhaar Verified (OCR) · [Aadhaar Redacted]" : "[Aadhaar Redacted]"}</dd></div>
+                <div><dt className="text-xs text-slate-500">Patient ID / UHID (Aadhaar Number)</dt><dd className="font-medium">{patient.uhid || "Not detected"}</dd></div>
               </dl>
             </section>
           </div>

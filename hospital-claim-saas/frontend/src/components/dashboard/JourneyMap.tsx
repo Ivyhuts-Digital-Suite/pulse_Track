@@ -1,14 +1,12 @@
-import { useState } from "react";
-import { Check, Clock3, HelpCircle, Minus, Pause, Upload, X } from "lucide-react";
-import { Link } from "react-router-dom";
-import { workflowStages, type ClaimDocument, type PatientClaimJourney, type StepDocument } from "../../types";
-import { StepUpload } from "./StepUpload";
+import { useEffect, useState } from "react";
+import { Check, Clock3, HelpCircle, Minus, Paperclip, Pause, X } from "lucide-react";
+import { workflowStages, type PatientClaimJourney, type StepDocument, type StepRecordStatus } from "../../types";
+import { StageDetailModal } from "./StageDetailModal";
 
 type Side = "tpa" | "insurer";
 
 interface MapStep {
   key: string;
-  docType: ClaimDocument["docType"];
   title: string;
   task: string;
   /** Position in the overall cashless sequence, used to work out the status. */
@@ -21,31 +19,38 @@ const maps: { side: Side; name: string; steps: MapStep[] }[] = [
     side: "tpa",
     name: "Hospital TPA Desk",
     steps: [
-      { key: "tpa:eligibility", docType: "POLICY_CARD", title: "Eligibility", task: "Verify ID (KYC) & policy", step: 0 },
-      { key: "tpa:preAuthRequest", docType: "CLINICAL_REPORT", title: "Pre-auth request", task: "Send pre-auth request", step: 1 },
-      { key: "tpa:preAuthQuery", docType: "OTHER", title: "Pre-auth query", task: "Answer query, if raised", step: 2 },
-      { key: "tpa:enhancementRequest", docType: "OTHER", title: "Enhancement request", task: "Request more, if needed", step: 3 },
-      { key: "tpa:dischargeRequest", docType: "DISCHARGE_SUMMARY", title: "Discharge request", task: "Send discharge summary & bill", step: 4 },
-      { key: "tpa:patientShare", docType: "OTHER", title: "Patient share", task: "Collect before discharge", step: 5 },
-      { key: "tpa:claimFile", docType: "FINAL_BILL", title: "Claim file", task: "Send claim file", step: 6 },
-      { key: "tpa:deficiencyReply", docType: "OTHER", title: "Deficiency reply", task: "Answer query, if raised", step: 7 },
-      { key: "tpa:reconciliation", docType: "OTHER", title: "Reconciliation", task: "Record UTR & reconcile", step: 8 },
+      { key: "tpa:eligibility", title: "Eligibility", task: "Verify ID (KYC) & policy", step: 0 },
+      { key: "tpa:preAuthRequest", title: "Pre-auth request", task: "Send pre-auth request", step: 1 },
+      { key: "tpa:preAuthQuery", title: "Pre-auth query", task: "Answer query, if raised", step: 2 },
+      { key: "tpa:enhancementRequest", title: "Enhancement request", task: "Request more, if needed", step: 3 },
+      { key: "tpa:dischargeRequest", title: "Discharge request", task: "Send discharge summary & bill", step: 4 },
+      { key: "tpa:patientShare", title: "Patient share", task: "Collect before discharge", step: 5 },
+      { key: "tpa:claimFile", title: "Claim file", task: "Send claim file", step: 6 },
+      { key: "tpa:deficiencyReply", title: "Deficiency reply", task: "Answer query, if raised", step: 7 },
+      { key: "tpa:reconciliation", title: "Reconciliation", task: "Record UTR & reconcile", step: 8 },
     ],
   },
   {
     side: "insurer",
     name: "Insurer / TPA Company",
     steps: [
-      { key: "insurer:requestReview", docType: "OTHER", title: "Request review", task: "Scrutinize against policy", step: 1 },
-      { key: "insurer:preAuthDecision", docType: "PRE_AUTH_LETTER", title: "Pre-auth decision", task: "Approve, query or deny", step: 2 },
-      { key: "insurer:enhancementDecision", docType: "OTHER", title: "Enhancement decision", task: "Accept or decline", step: 3 },
-      { key: "insurer:finalApproval", docType: "OTHER", title: "Final approval", task: "Approve discharge amount", step: 4 },
-      { key: "insurer:fileScrutiny", docType: "OTHER", title: "File scrutiny", task: "Check claim file", step: 6 },
-      { key: "insurer:paymentClearance", docType: "OTHER", title: "Payment clearance", task: "Clear or raise deficiency", step: 7 },
-      { key: "insurer:payment", docType: "OTHER", title: "Payment", task: "Pay, with any deductions", step: 8 },
+      { key: "insurer:requestReview", title: "Request review", task: "Scrutinize against policy", step: 1 },
+      { key: "insurer:preAuthDecision", title: "Pre-auth decision", task: "Approve, query or deny", step: 2 },
+      { key: "insurer:enhancementDecision", title: "Enhancement decision", task: "Accept or decline", step: 3 },
+      { key: "insurer:finalApproval", title: "Final approval", task: "Approve discharge amount", step: 4 },
+      { key: "insurer:fileScrutiny", title: "File scrutiny", task: "Check claim file", step: 6 },
+      { key: "insurer:paymentClearance", title: "Payment clearance", task: "Clear or raise deficiency", step: 7 },
+      { key: "insurer:payment", title: "Payment", task: "Pay, with any deductions", step: 8 },
     ],
   },
 ];
+
+const recordStatus: Record<StepRecordStatus, "done" | "hold" | "denied" | "waiting"> = {
+  DONE: "done",
+  HOLD: "hold",
+  DENIED: "denied",
+  WAITING: "waiting",
+};
 
 type StepStatus = "done" | "active" | "waiting" | "hold" | "denied" | "notRequired" | "notRecorded" | "upcoming";
 
@@ -161,72 +166,81 @@ export function JourneyMap({ journey, onStartClaim }: { journey: PatientClaimJou
   const note = journey.holdState ? branchNotes[journey.holdState] : "";
   const [openStep, setOpenStep] = useState("");
   const [added, setAdded] = useState<StepDocument[]>([]);
-  const documents = [...new Map([...(journey.stepDocuments ?? []), ...added].map((item) => [item._id, item])).values()];
+  const [saved, setSaved] = useState<Record<string, StepRecordStatus | null>>({});
+  const [removed, setRemoved] = useState<string[]>([]);
+  // Fresh data from the server replaces the local copies.
+  useEffect(() => {
+    setAdded([]);
+    setSaved({});
+    setRemoved([]);
+  }, [journey]);
+  const documents = [...new Map([...(journey.stepDocuments ?? []), ...added].map((item) => [item._id, item])).values()]
+    .filter((item) => !removed.includes(item._id));
+  const records: Record<string, StepRecordStatus | null> = {
+    ...Object.fromEntries((journey.stepRecords ?? []).map((record) => [record.stepKey, record.status])),
+    ...saved,
+  };
+  // Details saved against a step take precedence over what the claim stage implies.
+  const statusOf = (side: Side, item: MapStep): StepStatus => {
+    const record = records[item.key];
+    return record ? recordStatus[record] : stepStatus(journey, side, item.step);
+  };
 
   return (
     <div className="mt-3 space-y-3">
-      {maps.map((map) => {
-        const selected = map.steps.find((item) => item.key === openStep);
-        return (
+      {maps.map((map) => (
         <section key={map.side} aria-label={`${map.name} journey`} className="rounded-lg border border-slate-200">
           <h3 className="border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800">{map.name}</h3>
           <div className="overflow-x-auto">
-            <ol className="flex py-2" style={{ minWidth: map.steps.length * 104 }}>
+            <ol className="flex py-1" style={{ minWidth: map.steps.length * 104 }}>
               {map.steps.map((item, index) => {
-                const status = stepStatus(journey, map.side, item.step);
-                const isOpen = journey.pendingDepartment !== null && ["active", "waiting", "hold", "denied"].includes(status);
-                const label = `${map.name}, ${item.task}: ${statusText[status]}`;
+                const status = statusOf(map.side, item);
                 const fileCount = documents.filter((document) => document.journeyStep === item.key).length;
                 return (
-                  <li key={item.title} className="relative flex min-w-0 flex-1 flex-col items-center px-1 text-center">
-                    <p className="mb-2 flex min-h-[28px] items-end justify-center text-[11px] font-semibold leading-tight text-slate-700">
-                      <span><span className="mr-1 text-teal-800">{index + 1}</span>{item.title}</span>
-                    </p>
-                    <div className="relative flex w-full justify-center">
-                      {index < map.steps.length - 1 && (
-                        <span className={`absolute left-1/2 -right-1/2 top-2.5 h-0.5 ${status === "done" ? "bg-emerald-600" : "bg-slate-200"}`} aria-hidden="true" />
-                      )}
-                      {isOpen && journey.isAwaitingClaim ? (
-                        <button type="button" onClick={() => journey.patientProfile && onStartClaim?.(journey.patientProfile.patientId)} aria-label={`Start claim. ${label}`} className="relative z-10 rounded-full">
-                          <Node status={status} />
-                        </button>
-                      ) : isOpen ? (
-                        <Link to={journey.actionUrl} aria-label={label} className="relative z-10 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-teal-700">
-                          <Node status={status} />
-                        </Link>
-                      ) : (
-                        <span title={label} className="relative z-10"><Node status={status} /></span>
-                      )}
-                    </div>
-                    <p className="mt-1.5 text-[10px] leading-tight text-slate-700">{item.task}</p>
-                    <p className={`mt-0.5 text-[10px] leading-tight ${captionStyles[status]}`}>{statusText[status]}</p>
-                    {!journey.isAwaitingClaim && (
-                      <button type="button" onClick={() => setOpenStep(openStep === item.key ? "" : item.key)} aria-expanded={openStep === item.key} aria-label={`Upload documents for ${map.name}, ${item.title}`} className={`mt-1.5 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${openStep === item.key ? "border-teal-700 bg-teal-50 text-teal-800" : "border-slate-300 text-slate-600 hover:border-teal-700 hover:text-teal-800"}`}>
-                        <Upload size={10} aria-hidden="true" />
-                        {fileCount === 0 ? "Upload" : `${fileCount} ${fileCount === 1 ? "file" : "files"}`}
-                      </button>
+                  <li key={item.key} className="relative flex min-w-0 flex-1">
+                    {index < map.steps.length - 1 && (
+                      <span className={`pointer-events-none absolute left-1/2 -right-1/2 top-[50px] z-10 mx-2.5 h-0.5 ${status === "done" ? "bg-emerald-600" : "bg-slate-200"}`} aria-hidden="true" />
                     )}
+                    <button type="button" onClick={() => setOpenStep(item.key)} aria-haspopup="dialog" aria-label={`${map.name}, stage ${index + 1} ${item.title}: ${statusText[status]}. Open details`} className="group mx-0.5 flex w-full min-w-0 cursor-pointer flex-col items-center rounded-lg px-1 py-1 text-center transition hover:bg-teal-50 hover:ring-1 hover:ring-teal-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">
+                      <span className="mb-2 flex min-h-[28px] items-end justify-center text-[11px] font-semibold leading-tight text-slate-700 group-hover:text-teal-900">
+                        <span><span className="mr-1 text-teal-800">{index + 1}</span>{item.title}</span>
+                      </span>
+                      <Node status={status} />
+                      <span className="mt-1.5 block text-[10px] leading-tight text-slate-700">{item.task}</span>
+                      <span className={`mt-0.5 block text-[10px] leading-tight ${captionStyles[status]}`}>{statusText[status]}</span>
+                      {fileCount > 0 && (
+                        <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-sky-50 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">
+                          <Paperclip size={10} aria-hidden="true" />{fileCount} {fileCount === 1 ? "file" : "files"}
+                        </span>
+                      )}
+                    </button>
                   </li>
                 );
               })}
             </ol>
           </div>
-          {selected && (
-            <StepUpload
-              key={selected.key}
-              claimId={journey.claimId}
-              stepKey={selected.key}
-              heading={`${map.name} · ${selected.title}`}
-              defaultType={selected.docType}
-              documents={documents.filter((document) => document.journeyStep === selected.key)}
-              onUploaded={(document) => setAdded((previous) => [...previous, document])}
-              onClose={() => setOpenStep("")}
-            />
-          )}
         </section>
-        );
-      })}
-      {journey.isAwaitingClaim && <p className="text-[11px] text-slate-500">Start the claim to upload documents against each step.</p>}
+      ))}
+      {maps.flatMap((map) => map.steps.map((item, index) => item.key === openStep && (
+        <StageDetailModal
+          key={item.key}
+          journey={journey}
+          stepKey={item.key}
+          stepNumber={index + 1}
+          title={item.title}
+          trackName={map.name}
+          statusLabel={statusText[statusOf(map.side, item)]}
+          statusClass={captionStyles[statusOf(map.side, item)]}
+          onStartClaim={onStartClaim}
+          onUploaded={(document) => setAdded((previous) => [...previous, document])}
+          onSaved={(status) => setSaved((previous) => ({ ...previous, [item.key]: status }))}
+          onRemoved={(documentId, recordCleared) => {
+            setRemoved((previous) => [...previous, documentId]);
+            if (recordCleared) setSaved((previous) => ({ ...previous, [item.key]: null }));
+          }}
+          onClose={() => setOpenStep("")}
+        />
+      )))}
       {note && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">{note}</p>}
     </div>
   );

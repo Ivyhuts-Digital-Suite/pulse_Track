@@ -1,6 +1,7 @@
 import { countUnreadByCase } from "../repositories/chat.repository";
 import { listClaimsByStatus, type ClaimRecord } from "../repositories/claim.repository";
 import { listUnclaimedPatients } from "../repositories/patient.repository";
+import { listStepStatuses } from "../repositories/stepRecord.repository";
 import type { AuthenticatedUser } from "../middleware/auth.middleware";
 import { UserRole, WorkflowStage, WORKFLOW_STAGES } from "../types/workflow.types";
 
@@ -228,6 +229,8 @@ export async function getPatientClaimJourneys(
   ]);
   const unreadCounts = await countUnreadByCase(user.hospitalId, claims.map((claim) => claim._id), user.userId);
 
+  const stepStatuses = await listStepStatuses(claims.map((claim) => claim._id));
+
   const claimJourneys = claims.map((claim) => {
     const effectiveStage = claim.stage === WorkflowStage.REGISTER
       ? WorkflowStage.ASSESS_VERIFY
@@ -269,6 +272,7 @@ export async function getPatientClaimJourneys(
           : `${task} is pending at ${formatDepartment(ownerRole)}`,
       pendingDepartment: ownerRole,
       holdState: holdState ?? null,
+      stepRecords: stepStatuses.get(claim._id) ?? [],
       stepDocuments: (claim.documents ?? [])
         .filter((document) => document.journeyStep)
         .map(({ _id, originalName, journeyStep }) => ({ _id, originalName, journeyStep: journeyStep! })),

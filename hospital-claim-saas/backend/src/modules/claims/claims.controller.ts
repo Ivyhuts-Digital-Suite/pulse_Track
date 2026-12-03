@@ -17,6 +17,8 @@ import { isId, newId, userSummaries } from "../../repositories/shared";
 import { UserRole, WorkflowStage, WORKFLOW_STAGES } from "../../types/workflow.types";
 import { claimUploadsDirectory, storedFileName } from "../../middleware/upload.middleware";
 import { deleteClaimFile, findClaimFile, insertClaimFile } from "../../repositories/claimFile.repository";
+import { deleteStepRecord, findStepRecord, upsertStepRecord } from "../../repositories/stepRecord.repository";
+import { canEditStep, groupFields, isStepKey, statusForFields, stepGroups, stepKeys } from "../../services/journeySteps";
 import { recordAuditEvent } from "../audit/audit.service";
 import { getPatientClaimJourneys, type JourneyViewStatus } from "../../services/journey.service";
 
@@ -155,24 +157,7 @@ const documentTypes = [
 const documentTypeSchema = z.enum(documentTypes);
 
 /** Journey map steps a document can be attached to. */
-const journeyStepSchema = z.enum([
-  "tpa:eligibility",
-  "tpa:preAuthRequest",
-  "tpa:preAuthQuery",
-  "tpa:enhancementRequest",
-  "tpa:dischargeRequest",
-  "tpa:patientShare",
-  "tpa:claimFile",
-  "tpa:deficiencyReply",
-  "tpa:reconciliation",
-  "insurer:requestReview",
-  "insurer:preAuthDecision",
-  "insurer:enhancementDecision",
-  "insurer:finalApproval",
-  "insurer:fileScrutiny",
-  "insurer:paymentClearance",
-  "insurer:payment",
-]).optional();
+const journeyStepSchema = z.enum(stepKeys).optional();
 
 function toIsoDate(date: string): string {
   return new Date(`${date}T00:00:00.000Z`).toISOString();
@@ -459,6 +444,10 @@ export async function uploadClaimDocument(req: Request, res: Response, next: Nex
       res.status(400).json({ message: "Unknown journey step" });
       return;
     }
+    if (parsedStep.data && !canEditStep(req.user!.role, parsedStep.data)) {
+      res.status(403).json({ message: "Your role can view this step but cannot upload to it" });
+      return;
+    }
 
     const uploadedDocument = await transaction(async (client) => {
       const claim = await findTenantClaim(claimId, req.user!.hospitalId, { client, lock: true });
@@ -471,6 +460,7 @@ export async function uploadClaimDocument(req: Request, res: Response, next: Nex
         size: file.size,
         docType: parsedType.data,
         ...(parsedStep.data ? { journeyStep: parsedStep.data } : {}),
+        source: "OPERATOR",
         stage: claim.stage,
         uploadedBy: req.user!.userId,
         uploadedAt: new Date(),
@@ -580,6 +570,132 @@ export async function stageCounts(req: Request, res: Response, next: NextFunctio
     if (registerCount) registerCount.count = 0;
     if (awaitingCount > 0) counts.push({ _id: WorkflowStage.REGISTER, count: awaitingCount, closedCount: 0 });
     res.json(counts);
+  } catch (error) {
+    next(error);
+  }
+}
+
+const stepRecordSchema = z.object({
+  documentId: z.string().regex(/^[a-f\d]{24}$/i),
+  fields: z.record(z.string().trim().max(1000)),
+  rawText: z.string().max(30000).default(""),
+}).strict();
+
+export async function getStepDetail(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const claimId = routeParam(req.params.id);
+    const stepKey = routeParam(req.params.stepKey);
+    if (!isId(claimId) || !isStepKey(stepKey)) {
+      res.status(400).json({ message: "Invalid claim or journey step" });
+      return;
+    }
+    const claim = await findTenantClaim(claimId, req.user!.hospitalId);
+    if (!claim) {
+      res.status(404).json({ message: "Claim not found" });
+      return;
+    }
+    const documents = claim.documents.filter((document) => document.journeyStep === stepKey);
+    const record = await findStepRecord(claim._id, stepKey);
+    const people = await userSummaries([...documents.map((document) => document.uploadedBy), ...(record ? [record.savedBy] : [])]);
+    res.json({
+      canEdit: canEditStep(req.user!.role, stepKey),
+      documents: documents.map((document) => ({
+        ...document,
+        source: document.source ?? "OPERATOR",
+        uploadedBy: people.get(document.uploadedBy) ?? null,
+      })),
+      record: record ? { ...record, savedBy: people.get(record.savedBy) ?? null } : null,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function saveStepDetail(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const claimId = routeParam(req.params.id);
+    const stepKey = routeParam(req.params.stepKey);
+    if (!isId(claimId) || !isStepKey(stepKey)) {
+      res.status(400).json({ message: "Invalid claim or journey step" });
+      return;
+    }
+    if (!canEditStep(req.user!.role, stepKey)) {
+      res.status(403).json({ message: "Your role can view this step but cannot update it" });
+      return;
+    }
+    const parsed = stepRecordSchema.safeParse(req.body);
+    const allowed = groupFields[stepGroups[stepKey]];
+    if (!parsed.success || Object.keys(parsed.data.fields).some((key) => !allowed.includes(key))) {
+      res.status(400).json({ message: "Step details are invalid" });
+      return;
+    }
+    const fields = Object.fromEntries(Object.entries(parsed.data.fields).filter(([, value]) => value !== ""));
+
+    const result = await transaction(async (client) => {
+      const claim = await findTenantClaim(claimId, req.user!.hospitalId, { client, lock: true });
+      if (!claim) return { status: 404, body: { message: "Claim not found" } };
+      const document = claim.documents.find((item) => item._id === parsed.data.documentId && item.journeyStep === stepKey);
+      if (!document) return { status: 404, body: { message: "The document for this step was not found" } };
+      // Only this step on this track is updated; the claim's workflow stage is left unchanged.
+      const record = await upsertStepRecord(claim._id, {
+        stepKey,
+        documentId: document._id,
+        fields,
+        rawText: parsed.data.rawText,
+        source: document.source ?? "OPERATOR",
+        status: statusForFields(fields),
+        savedBy: req.user!.userId,
+      }, client);
+      await recordAuditEvent(req.user!, claim._id, "STEP_DETAILS_SAVED", {
+        journeyStep: stepKey,
+        documentId: document._id,
+        status: record.status,
+      }, client);
+      return { status: 200, body: record };
+    });
+    res.status(result.status).json(result.body);
+  } catch (error) {
+    next(error);
+  }
+}
+
+/** Detaches a file from a journey step. The file itself stays in the claim's document vault. */
+export async function unlinkStepDocument(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const claimId = routeParam(req.params.id);
+    const stepKey = routeParam(req.params.stepKey);
+    const documentId = routeParam(req.params.docId);
+    if (!isId(claimId) || !isId(documentId) || !isStepKey(stepKey)) {
+      res.status(400).json({ message: "Invalid claim, journey step or document" });
+      return;
+    }
+    if (!canEditStep(req.user!.role, stepKey)) {
+      res.status(403).json({ message: "Your role can view this step but cannot update it" });
+      return;
+    }
+
+    const result = await transaction(async (client) => {
+      const claim = await findTenantClaim(claimId, req.user!.hospitalId, { client, lock: true });
+      if (!claim) return { status: 404, body: { message: "Claim not found" } };
+      const document = claim.documents.find((item) => item._id === documentId && item.journeyStep === stepKey);
+      if (!document) return { status: 404, body: { message: "The document is not attached to this step" } };
+
+      delete document.journeyStep;
+      await saveClaim(claim, client);
+      // Saved details are cleared when they came from this file, or when no file is left to support them.
+      const record = await findStepRecord(claim._id, stepKey, client);
+      const recordCleared = record !== null &&
+        (record.documentId === documentId || !claim.documents.some((item) => item.journeyStep === stepKey));
+      if (recordCleared) await deleteStepRecord(claim._id, stepKey, client);
+      await recordAuditEvent(req.user!, claim._id, "STEP_DOCUMENT_REMOVED", {
+        journeyStep: stepKey,
+        documentId,
+        originalName: document.originalName,
+        clearedStatus: recordCleared ? record.status : undefined,
+      }, client);
+      return { status: 200, body: { recordCleared } };
+    });
+    res.status(result.status).json(result.body);
   } catch (error) {
     next(error);
   }
