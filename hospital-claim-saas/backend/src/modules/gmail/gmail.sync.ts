@@ -11,6 +11,7 @@ import {
   knownGmailIds,
   listContacts,
   listJourneyThreads,
+  listUnmatchedEmails,
   saveGmailState,
   type EmailAttachment,
   type EmailRecord,
@@ -45,6 +46,11 @@ import {
 const messagesPerRun = 15;
 const threadsPerRun = 20;
 const maximumAttachments = 10;
+const refilesPerRun = 5;
+
+// Inbox mail carrying a document, whoever sent it.
+const newSenderQuery = "in:inbox -from:me has:attachment newer_than:7d -category:promotions -category:social " +
+  "{filename:pdf filename:jpg filename:jpeg filename:png filename:webp filename:gif}";
 
 interface Context extends MatchContext {
   threadTypes: Map<string, SenderType>;
@@ -215,7 +221,10 @@ async function processMessage(hospitalId: string, gateway: MailGateway, message:
     // Our own messages are only filed when they belong to a thread already on a journey.
     ? context.threads.get(message.threadId) ?? null
     : matchJourney({ threadId: message.threadId, from: message.from, subject: message.subject, body: message.body, attachmentNames: message.attachments.map((item) => item.name) }, sender, context));
-  if (!journeyId && (outbound || sender === "UNKNOWN")) return "ignored";
+  // Mail from a new sender is only kept when it carries a document. It waits for an operator to assign it.
+  const newDocument = sender === "UNKNOWN" && env.GMAIL_READ_NEW_SENDERS !== "false" &&
+    message.attachments.some((item) => attachmentMimeType(item.name, item.mimeType));
+  if (!journeyId && (outbound || (sender === "UNKNOWN" && !newDocument))) return "ignored";
 
   const record = {
     hospitalId,
@@ -288,7 +297,46 @@ async function processIds(hospitalId: string, gateway: MailGateway, ids: string[
   return result;
 }
 
-export async function syncMailbox(hospitalId: string): Promise<SyncResult> {
+const running = new Map<string, Promise<SyncResult>>();
+
+/** Callers that arrive while the mailbox is being read share that run. */
+export function syncMailbox(hospitalId: string): Promise<SyncResult> {
+  let pending = running.get(hospitalId);
+  if (!pending) {
+    pending = readMailbox(hospitalId).finally(() => running.delete(hospitalId));
+    running.set(hospitalId, pending);
+  }
+  return pending;
+}
+
+/** An automatic check, skipped when the mailbox was read moments ago by the server or another screen. */
+export async function autoSync(hospitalId: string): Promise<SyncResult | null> {
+  const { lastSyncedAt } = await findGmailState(hospitalId);
+  const gap = Math.max(env.GMAIL_AUTO_SYNC_SECONDS - 5, 10) * 1000;
+  if (lastSyncedAt && Date.now() - lastSyncedAt.getTime() < gap) return null;
+  return syncMailbox(hospitalId);
+}
+
+/** Files waiting mail whose sender has since become known, for example a patient registered after writing in. */
+async function refileUnmatched(hospitalId: string, context: Context): Promise<number> {
+  let filed = 0;
+  for (const email of await listUnmatchedEmails(hospitalId)) {
+    if (filed >= refilesPerRun) break;
+    if (email.direction !== "INBOUND") continue;
+    const sender = senderType(email.fromAddress, context);
+    if (sender === "UNKNOWN") continue;
+    const journeyId = matchJourney({ threadId: email.threadId, from: email.fromAddress, subject: email.subject, body: email.body, attachmentNames: email.attachments.map((item) => item.name) }, sender, context);
+    if (!journeyId) continue;
+    try {
+      if (await assignUnmatched(hospitalId, email._id, journeyId, stageForSender(sender), sender) === "assigned") filed += 1;
+    } catch (error) {
+      console.error("A waiting Gmail message could not be filed", error instanceof Error ? error.message : error);
+    }
+  }
+  return filed;
+}
+
+async function readMailbox(hospitalId: string): Promise<SyncResult> {
   const gateway = mailGateway();
   await ensureJourneys(hospitalId);
   const context = await buildContext(hospitalId, gateway.userEmail.toLowerCase());
@@ -305,7 +353,10 @@ export async function syncMailbox(hospitalId: string): Promise<SyncResult> {
       console.error("A Gmail thread could not be read", error instanceof Error ? error.message : error);
     }
   }
+  // Searched last, so that mail from known senders is handled first.
+  if (env.GMAIL_READ_NEW_SENDERS !== "false") ids.push(...await gateway.search(newSenderQuery, 50));
   const result = await processIds(hospitalId, gateway, [...new Set(ids)], context);
+  result.matched += await refileUnmatched(hospitalId, context);
   await saveGmailState(hospitalId, { lastSyncedAt: new Date() });
   await renewWatch(hospitalId, gateway, false).catch((error: unknown) => {
     console.error("Gmail watch renewal failed", error instanceof Error ? error.message : error);
@@ -333,8 +384,27 @@ export async function fetchPatientMail(hospitalId: string, journeyId: string, ad
   return processIds(hospitalId, gateway, ids, context, { journeyId });
 }
 
+/** One attachment of a waiting message, so that the patient's details can be read from it. */
+export async function unmatchedAttachment(hospitalId: string, emailId: string, index: number): Promise<{ mimeType: string; content: Buffer } | null> {
+  const email = await findEmail(emailId, hospitalId);
+  if (!email || email.journeyId) return null;
+  const gateway = mailGateway();
+  const message = await gateway.message(email.gmailId);
+  const attachment = message.attachments[index];
+  if (!attachment) return null;
+  const [file] = await download(gateway, { ...message, attachments: [attachment] });
+  return file?.content ? { mimeType: file.mimeType, content: file.content } : null;
+}
+
 /** Files a message that could not be matched automatically on the journey the operator chose. */
-export async function assignUnmatched(hospitalId: string, emailId: string, journeyId: string, stage: StageNumber): Promise<"assigned" | "missing"> {
+export async function assignUnmatched(
+  hospitalId: string,
+  emailId: string,
+  journeyId: string,
+  stage: StageNumber,
+  /** Set when the sender is now recognised. An operator's choice keeps the stored type. */
+  recognised?: SenderType,
+): Promise<"assigned" | "missing"> {
   const existing = await findEmail(emailId, hospitalId);
   if (!existing || existing.journeyId) return "missing";
   const gateway = mailGateway();
@@ -344,8 +414,10 @@ export async function assignUnmatched(hospitalId: string, emailId: string, journ
     const journey = await findJourney(journeyId, hospitalId, { client, lock: true });
     const email = await findEmail(emailId, hospitalId, client);
     if (!journey || !email || email.journeyId) return "missing";
-    await assignEmail(emailId, journeyId, stage, client);
-    await applyToJourney(journey, { ...email, stage }, attachments, client, uploaded);
+    const senderType = recognised ?? (email.senderType !== "UNKNOWN" ? email.senderType : stage === 1 ? "PATIENT" : stage === 2 ? "HOSPITAL" : "INSURER");
+    const suggestion = senderType === "INSURER" ? classifyInsurerReply(email.subject, email.body) ?? undefined : undefined;
+    await assignEmail(emailId, journeyId, stage, { senderType, suggestion }, client);
+    await applyToJourney(journey, { ...email, stage, senderType, suggestion }, attachments, client, uploaded);
     return "assigned";
   });
 }

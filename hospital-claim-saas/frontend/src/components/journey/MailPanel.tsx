@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Inbox, RefreshCw } from "lucide-react";
 import { axiosClient } from "../../api/axiosClient";
+import type { PatientDraft } from "../../lib/ocr/patientDetails";
+import { RegisterPatientModal } from "../patients/RegisterPatientModal";
+import { draftFor, intakeNote } from "./mailIntake";
 import type { GmailStatus, JourneyEmail, JourneySummary, StageNumber, SyncResult } from "../../types/journey";
 import { errorMessage, formatDateTime, inputClass, secondaryClass } from "./ui";
 
@@ -13,9 +16,23 @@ export function describeSync(result: SyncResult): string {
 
 const senderStages: Record<JourneyEmail["senderType"], StageNumber> = { PATIENT: 1, HOSPITAL: 2, INSURER: 3, UNKNOWN: 2 };
 
-function UnmatchedRow({ email, journeys, onDone }: { email: JourneyEmail; journeys: JourneySummary[]; onDone: (message: string) => void }) {
-  const [journeyId, setJourneyId] = useState("");
-  const [stage, setStage] = useState<StageNumber>(senderStages[email.senderType]);
+const words = (value: string): string => ` ${value.toLowerCase().replace(/[^a-z]+/g, " ").trim()} `;
+
+/** A starting choice for the operator, who still has to press Assign. */
+function suggestions(email: JourneyEmail, journeys: JourneySummary[]): { journeyId: string; stage: StageNumber } {
+  const text = [email.subject, ...email.attachments.map((item) => item.name)].join(" ");
+  const named = journeys.filter((journey) => words(text).includes(words(journey.patientName)));
+  const patientPapers = email.senderType === "UNKNOWN" && /aadh|identity|insurance|policy|card|(^|[^a-z])id([^a-z]|$)/i.test(text);
+  return { journeyId: named.length === 1 ? named[0].journeyId : "", stage: patientPapers ? 1 : senderStages[email.senderType] };
+}
+
+function UnmatchedRow({ email, journeys, onDone, onRegister }: { email: JourneyEmail; journeys: JourneySummary[]; onDone: (message: string) => void; onRegister: (draft: PatientDraft) => void }) {
+  const [reading, setReading] = useState(false);
+  const [chosen, setJourneyId] = useState<string | null>(null);
+  const [chosenStage, setStage] = useState<StageNumber | null>(null);
+  const suggested = suggestions(email, journeys);
+  const journeyId = chosen ?? suggested.journeyId;
+  const stage = chosenStage ?? suggested.stage;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -36,7 +53,16 @@ function UnmatchedRow({ email, journeys, onDone }: { email: JourneyEmail; journe
       <p className="break-words text-xs font-semibold text-slate-800">{email.subject || "(no subject)"}</p>
       <p className="mt-0.5 break-all text-[11px] text-slate-500">{email.fromAddress} · {formatDateTime(email.sentAt)} · {email.attachments.length} attachment{email.attachments.length === 1 ? "" : "s"}</p>
       <p className="mt-1 line-clamp-2 break-words text-xs text-slate-600">{email.body}</p>
+      {email.attachments.length > 0 && (
+        <ul className="mt-1.5 flex flex-wrap gap-1">
+          {email.attachments.map((item, index) => <li key={`${item.name}-${index}`} className="max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700" title={item.name}>{item.name}</li>)}
+        </ul>
+      )}
+      {intakeNote(email._id) && <p className="mt-1.5 text-[11px] font-medium text-amber-800">{intakeNote(email._id)}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
+        {email.senderType === "UNKNOWN" && (
+          <button type="button" disabled={busy || reading} onClick={() => { setReading(true); setError(""); draftFor(email).then(onRegister).catch(() => setError("The documents could not be read.")).finally(() => setReading(false)); }} className={secondaryClass}>{reading ? "Reading documents…" : "Register New Patient"}</button>
+        )}
         <select aria-label="Patient journey" value={journeyId} onChange={(event) => setJourneyId(event.target.value)} className={`${inputClass} !w-auto max-w-xs !py-1.5 !text-xs`}>
           <option value="">Choose patient</option>
           {journeys.map((journey) => <option key={journey.journeyId} value={journey.journeyId}>{journey.patientName} · {journey.claimNumber}</option>)}
@@ -61,6 +87,7 @@ export function MailPanel({ journeys }: { journeys: JourneySummary[] }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [registering, setRegistering] = useState<{ email: JourneyEmail; draft: PatientDraft } | null>(null);
 
   const load = useCallback(async () => {
     const { data } = await axiosClient.get<GmailStatus>("/gmail/status");
@@ -70,6 +97,14 @@ export function MailPanel({ journeys }: { journeys: JourneySummary[] }) {
 
   useEffect(() => {
     load().catch(() => setError("Unable to check the mailbox status."));
+    const onMail = () => void load().catch(() => undefined);
+    const onPatient = (event: Event) => setNotice(`${(event as CustomEvent<string>).detail} was registered from an email. Check the details and verify the documents.`);
+    window.addEventListener("mail-updated", onMail);
+    window.addEventListener("patient-from-mail", onPatient);
+    return () => {
+      window.removeEventListener("mail-updated", onMail);
+      window.removeEventListener("patient-from-mail", onPatient);
+    };
   }, [load]);
 
   async function sync(): Promise<void> {
@@ -105,14 +140,22 @@ export function MailPanel({ journeys }: { journeys: JourneySummary[] }) {
       {notice && <p role="status" className="mt-2 text-xs text-emerald-800">{notice}</p>}
       {error && <p role="alert" className="mt-2 text-xs text-rose-700">{error}</p>}
       {emails.length > 0 && (
-        <details className="mt-2">
+        <details className="mt-2" open>
           <summary className="cursor-pointer text-xs font-semibold text-amber-800">{emails.length} email{emails.length === 1 ? "" : "s"} not matched to a patient</summary>
-          <ul className="mt-2 space-y-2">
+          <p className="mt-1 text-xs text-slate-500">Assign an email to an existing patient, or use Register New Patient to create one from its documents.</p>
+          <ul className="mt-2 max-h-96 space-y-2 overflow-y-auto">
             {emails.map((email) => (
-              <UnmatchedRow key={email._id} email={email} journeys={journeys} onDone={(message) => { setNotice(message); window.dispatchEvent(new CustomEvent("claims-updated")); void load(); }} />
+              <UnmatchedRow key={email._id} email={email} journeys={journeys} onRegister={(draft) => setRegistering({ email, draft })} onDone={(message) => { setNotice(message); window.dispatchEvent(new CustomEvent("claims-updated")); void load(); }} />
             ))}
           </ul>
         </details>
+      )}
+      {registering && (
+        <RegisterPatientModal
+          fromEmail={{ id: registering.email._id, address: registering.email.fromAddress, draft: registering.draft, attachments: registering.email.attachments }}
+          onClose={() => setRegistering(null)}
+          onRegistered={() => { setNotice("Patient registered and the email's documents filed."); void load(); }}
+        />
       )}
     </div>
   );

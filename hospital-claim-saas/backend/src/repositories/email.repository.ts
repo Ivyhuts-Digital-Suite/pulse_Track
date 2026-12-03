@@ -85,8 +85,28 @@ export async function listUnmatchedEmails(hospitalId: string): Promise<EmailReco
   return rows.map(compact);
 }
 
-export async function assignEmail(id: string, journeyId: string, stage: StageNumber, client: Queryable): Promise<void> {
-  await query("UPDATE email_messages SET journey_id = $2, stage = $3 WHERE id = $1", [id, journeyId, stage], client);
+export async function assignEmail(
+  id: string,
+  journeyId: string,
+  stage: StageNumber,
+  sender: { senderType: SenderType; suggestion?: InsurerDecision },
+  client: Queryable,
+): Promise<void> {
+  await query(
+    "UPDATE email_messages SET journey_id = $2, stage = $3, sender_type = $4, suggestion = $5 WHERE id = $1",
+    [id, journeyId, stage, sender.senderType, sender.suggestion ?? null],
+    client,
+  );
+}
+
+/** Changes whenever mail is stored, filed or dismissed, so that open screens know to reload. */
+export async function mailRevision(hospitalId: string): Promise<string> {
+  const [row] = await query<{ revision: string }>(
+    `SELECT concat_ws(':', count(*), count(journey_id), count(*) FILTER (WHERE dismissed)) AS revision
+     FROM email_messages WHERE hospital_id = $1`,
+    [hospitalId],
+  );
+  return row.revision;
 }
 
 export async function dismissEmail(id: string, hospitalId: string): Promise<boolean> {

@@ -7,22 +7,25 @@ import { env } from "../../config/env";
 import { findActiveHospitalId } from "../../repositories/hospital.repository";
 import {
   dismissEmail,
+  findEmail,
   findGmailState,
   listContacts,
   listUnmatchedEmails,
+  mailRevision,
   replaceContacts,
   type EmailContact,
 } from "../../repositories/email.repository";
-import { findJourney } from "../../repositories/journey.repository";
+import { findJourney, saveJourneyData } from "../../repositories/journey.repository";
 import { isId } from "../../repositories/shared";
 import { UserRole } from "../../types/workflow.types";
 import { recordAuditEvent } from "../audit/audit.service";
 import { canEditStage } from "../journeys/journey.state";
 import type { StageNumber } from "../journeys/journey.types";
+import { patientSchema, registerPatient } from "../patients/patients.controller";
 import { consentPage, escapeHtml } from "../shared/consentPage";
 import { gmailAccess } from "./gmail.access";
 import { canStartGmailConsent, gmailScopes, isGmailConfigured, mailGateway, oauthClient } from "./gmail.client";
-import { assignUnmatched, renewWatch, syncMailbox } from "./gmail.sync";
+import { assignUnmatched, autoSync, renewWatch, syncMailbox, unmatchedAttachment } from "./gmail.sync";
 
 /** Blocks accounts that may not use the mailbox, and explains when Gmail is not set up. */
 export function requireGmail(req: Request, res: Response, next: NextFunction): void {
@@ -49,6 +52,8 @@ export async function gmailStatus(req: Request, res: Response, next: NextFunctio
       watchExpiresAt: state.watchExpiresAt ?? null,
       pushConfigured: Boolean(env.GMAIL_PUBSUB_TOPIC && env.GMAIL_WEBHOOK_TOKEN),
       canConnect: access.allowed && req.user!.role === UserRole.ADMIN && canStartGmailConsent(),
+      autoSyncSeconds: env.GMAIL_AUTO_SYNC_SECONDS,
+      autoRegister: env.GMAIL_AUTO_REGISTER !== "false",
     });
   } catch (error) {
     next(error);
@@ -96,6 +101,16 @@ export async function oauthCallback(req: Request, res: Response): Promise<void> 
 export async function sync(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     res.json(await syncMailbox(req.user!.hospitalId));
+  } catch (error) {
+    next(error);
+  }
+}
+
+/** Called by open screens on a timer. */
+export async function liveSync(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    await autoSync(req.user!.hospitalId);
+    res.json({ revision: await mailRevision(req.user!.hospitalId) });
   } catch (error) {
     next(error);
   }
@@ -167,6 +182,90 @@ export async function assign(req: Request, res: Response, next: NextFunction): P
     }
     await recordAuditEvent(req.user!, journey.claimId ?? journey._id, "EMAIL_ASSIGNED", { stage });
     res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function attachmentContent(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const emailId = String(req.params.id);
+    const index = Number(req.params.index);
+    const file = isId(emailId) && Number.isInteger(index) && index >= 0 ? await unmatchedAttachment(req.user!.hospitalId, emailId, index) : null;
+    if (!file) {
+      res.status(404).json({ message: "That attachment cannot be read" });
+      return;
+    }
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Content-Disposition", "attachment");
+    res.type(file.mimeType).send(file.content);
+  } catch (error) {
+    next(error);
+  }
+}
+
+const detail = z.string().trim().max(200).optional();
+const registerSchema = z.object({
+  patient: patientSchema,
+  fields: z.object({ patientName: detail, policyNumber: detail, insurerName: detail, memberId: detail, sumInsured: detail }).strict().optional(),
+  /** True when an operator checked the details in the registration form. */
+  reviewed: z.boolean(),
+}).strict();
+
+/** Creates a patient from a waiting message and files its documents on the new journey. */
+export async function registerFromEmail(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const emailId = String(req.params.id);
+    const parsed = registerSchema.safeParse(req.body);
+    const uhid = parsed.success ? (parsed.data.patient as { uhid?: string }).uhid?.replace(/\D/g, "") : undefined;
+    if (!isId(emailId) || !parsed.success || !uhid) {
+      res.status(400).json({ message: "A full name and a valid 12-digit ID number are required" });
+      return;
+    }
+    if (!canEditStage(req.user!.role, 1)) {
+      res.status(403).json({ message: "Your role cannot register patients from mail" });
+      return;
+    }
+    const reviewed = parsed.data.reviewed as boolean;
+    const email = await findEmail(emailId, req.user!.hospitalId);
+    if (!email || email.journeyId) {
+      res.status(404).json({ message: "That message is no longer waiting" });
+      return;
+    }
+    if (!reviewed && (env.GMAIL_AUTO_REGISTER === "false" || email.senderType !== "UNKNOWN" || email.direction !== "INBOUND")) {
+      res.status(409).json({ message: "This message needs to be registered by an operator" });
+      return;
+    }
+    const given = parsed.data.patient as z.infer<typeof patientSchema>;
+    const created = await registerPatient(req.user!, {
+      ...given,
+      uhid,
+      // Without a review the sender is the only address that can be trusted to be theirs.
+      email: reviewed ? given.email : email.fromAddress,
+      verificationMethod: reviewed ? given.verificationMethod ?? "MANUAL" : "OCR",
+    }, { requestHospital: reviewed });
+    if (!created?.journey) {
+      res.status(409).json({ message: "A patient with this ID number is already registered. Assign the email to them instead." });
+      return;
+    }
+    const journeyId = created.journey._id;
+    const fields = Object.fromEntries(Object.entries((parsed.data.fields ?? {}) as Record<string, string | undefined>).filter(([, value]) => value)) as Record<string, string>;
+    if (Object.keys(fields).length > 0) {
+      await transaction(async (client) => {
+        const journey = await findJourney(journeyId, req.user!.hospitalId, { client, lock: true });
+        if (journey) await saveJourneyData(journey._id, { ...journey.data, fields: { ...journey.data.fields, "1": { ...fields, ...journey.data.fields?.["1"] } } }, client);
+      });
+    }
+    // If filing fails here, the next mailbox check files it, since the sender is now a known patient.
+    const filed = await assignUnmatched(req.user!.hospitalId, emailId, journeyId, 1, "PATIENT")
+      .then(() => true)
+      .catch((error: unknown) => {
+        console.error("The new patient's documents could not be filed yet", error instanceof Error ? error.message : error);
+        return false;
+      });
+    await recordAuditEvent(req.user!, journeyId, "PATIENT_REGISTERED_FROM_EMAIL", { reviewed });
+    res.status(201).json({ journeyId, patientName: created.patient.fullName, filed, hospitalRequest: created.hospitalRequest });
   } catch (error) {
     next(error);
   }

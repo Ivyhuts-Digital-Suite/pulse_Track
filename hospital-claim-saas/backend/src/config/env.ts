@@ -18,6 +18,12 @@ const envSchema = z.object({
   GMAIL_WEBHOOK_TOKEN: z.string().trim().default(""),
   GMAIL_ALLOW_DEMO_USERS: z.string().trim().toLowerCase().default(""),
   GMAIL_ALLOWED_USERS: z.string().trim().toLowerCase().default(""),
+  // "false" limits reading to saved contacts, patients and existing threads.
+  GMAIL_READ_NEW_SENDERS: z.string().trim().toLowerCase().default(""),
+  // "false" stops patients being created from the documents a new sender attaches.
+  GMAIL_AUTO_REGISTER: z.string().trim().toLowerCase().default(""),
+  // How often a running server and open screens check the mailbox. 0 turns automatic checks off.
+  GMAIL_AUTO_SYNC_SECONDS: z.preprocess((value) => value === "" ? undefined : value, z.coerce.number().int().min(0).max(3600).default(30)),
   // Google Drive is optional too: documents stay in the database while these are blank.
   GOOGLE_DRIVE_CLIENT_ID: z.string().trim().default(""),
   GOOGLE_DRIVE_CLIENT_SECRET: z.string().trim().default(""),

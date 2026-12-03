@@ -4,11 +4,14 @@ import { allowRoles } from "../../middleware/rbac.middleware";
 import { UserRole } from "../../types/workflow.types";
 import {
   assign,
+  attachmentContent,
   authUrl,
   dismiss,
   getContacts,
   gmailStatus,
+  liveSync,
   oauthCallback,
+  registerFromEmail,
   requireGmail,
   requireGmailAccount,
   saveContacts,
@@ -27,9 +30,12 @@ router.use(requireAuth);
 router.get("/status", gmailStatus);
 router.get("/auth-url", allowRoles(UserRole.ADMIN), requireGmailAccount, authUrl);
 router.post("/sync", requireGmail, sync);
+router.post("/sync/auto", requireGmail, liveSync);
 router.post("/watch", allowRoles(UserRole.ADMIN), requireGmail, watch);
 router.get("/unmatched", requireGmailAccount, unmatched);
 router.post("/unmatched/:id/assign", requireGmail, assign);
+router.get("/unmatched/:id/attachments/:index", requireGmail, attachmentContent);
+router.post("/unmatched/:id/register", requireGmail, registerFromEmail);
 router.delete("/unmatched/:id", requireGmailAccount, dismiss);
 router.get("/contacts", getContacts);
 router.put("/contacts", allowRoles(UserRole.ADMIN), requireGmailAccount, saveContacts);

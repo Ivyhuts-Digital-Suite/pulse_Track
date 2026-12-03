@@ -82,6 +82,10 @@ export function StageDetailModal({
 
   useEffect(() => {
     refresh().catch((failure: unknown) => setError(errorMessage(failure, "Unable to load this journey.")));
+    // New mail shows up without reopening the pop-up. Unsaved details are held separately and stay.
+    const onMail = () => void refresh().catch(() => undefined);
+    window.addEventListener("mail-updated", onMail);
+    return () => window.removeEventListener("mail-updated", onMail);
   }, [refresh]);
 
   const files = detail?.files.filter((file) => file.stage === stage) ?? [];

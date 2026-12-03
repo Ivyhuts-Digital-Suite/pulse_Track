@@ -15,7 +15,7 @@ function redactAadhaarDigits(value: string): string {
     .trim();
 }
 
-const patientSchema = z.object({
+export const patientSchema = z.object({
   uhid: z.string().regex(/^(?:[2-9]\d{11}|[2-9]\d{3}\s\d{4}\s\d{4})$/).optional(),
   fullName: z.string().transform(redactAadhaarDigits).pipe(z.string().min(1).max(120)),
   dateOfBirth: z.string().date().optional(),
@@ -53,6 +53,35 @@ export async function listPatients(req: Request, res: Response, next: NextFuncti
   }
 }
 
+type NewPatient = z.infer<typeof patientSchema> & { uhid: string };
+
+/** Creates the patient and their journey. Returns null when the ID number is already registered. */
+export async function registerPatient(user: AuthenticatedUser, data: NewPatient, options: { requestHospital: boolean }) {
+  if (await patientUhidExists(user.hospitalId, data.uhid)) return null;
+  let patient;
+  try {
+    patient = await insertPatient({
+      hospitalId: user.hospitalId,
+      uhid: data.uhid,
+      fullName: data.fullName as string,
+      dateOfBirth: data.dateOfBirth ? new Date(`${data.dateOfBirth}T00:00:00.000Z`) : undefined,
+      age: data.age,
+      gender: data.gender,
+      address: data.address,
+      email: data.email || undefined,
+      verificationMethod: data.verificationMethod ?? "MANUAL",
+    });
+  } catch (error) {
+    // Registered by someone else a moment ago.
+    if ((error as { code?: string }).code === "23505") return null;
+    throw error;
+  }
+  const hospitalRequest: HospitalRequest = options.requestHospital ? await requestHospitalDocuments(user, patient._id) : "SKIPPED";
+  const journey = await insertJourney({ hospitalId: user.hospitalId, patientId: patient._id })
+    ?? await findOpenPatientJourney(patient._id, user.hospitalId);
+  return { patient, journey, hospitalRequest };
+}
+
 export async function createPatient(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const parsed = patientSchema.safeParse(req.body);
@@ -65,22 +94,12 @@ export async function createPatient(req: Request, res: Response, next: NextFunct
       res.status(400).json({ message: "A valid 12-digit Aadhaar number is required as the Patient UHID." });
       return;
     }
-    if (await patientUhidExists(req.user!.hospitalId, uhid)) {
+    const created = await registerPatient(req.user!, { ...parsed.data, uhid }, { requestHospital: true });
+    if (!created) {
       res.status(409).json({ message: "A patient with this Aadhaar UHID is already registered." });
       return;
     }
-    const patient = await insertPatient({
-      hospitalId: req.user!.hospitalId,
-      uhid,
-      fullName: parsed.data.fullName,
-      dateOfBirth: parsed.data.dateOfBirth ? new Date(`${parsed.data.dateOfBirth}T00:00:00.000Z`) : undefined,
-      age: parsed.data.age,
-      gender: parsed.data.gender,
-      address: parsed.data.address,
-      email: parsed.data.email || undefined,
-      verificationMethod: parsed.data.verificationMethod ?? "MANUAL",
-    });
-    res.status(201).json({ ...patient, hospitalRequest: await requestHospitalDocuments(req.user!, patient._id) });
+    res.status(201).json({ ...created.patient, hospitalRequest: created.hospitalRequest });
   } catch (error) {
     next(error);
   }

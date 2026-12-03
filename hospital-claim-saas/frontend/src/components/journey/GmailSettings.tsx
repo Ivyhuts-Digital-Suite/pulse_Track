@@ -93,7 +93,7 @@ export function GmailSettings() {
 
       <form onSubmit={save} className="mt-4">
         <h3 className="text-sm font-semibold text-slate-800">Hospital and insurer email addresses</h3>
-        <p className="mt-0.5 text-xs text-slate-500">Mail from these addresses is read and matched to patients. The first hospital address (when there is only one) receives the automatic document request.</p>
+        <p className="mt-0.5 text-xs text-slate-500">Mail from these addresses is matched to patients automatically. Documents from other senders wait on the dashboard to be assigned. The first hospital address (when there is only one) receives the automatic document request.</p>
         <ul className="mt-3 space-y-2">
           {contacts.map((contact, index) => (
             <li key={contact._id ?? `new-${index}`} className="flex flex-wrap items-center gap-2">

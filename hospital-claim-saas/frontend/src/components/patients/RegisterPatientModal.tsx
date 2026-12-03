@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from "react";
 import { Eye, Lock, Upload, X } from "lucide-react";
 import { axiosClient } from "../../api/axiosClient";
+import { maximumFileSize } from "../../data/documents";
 import { readAadhaarImage } from "../../lib/ocr/aadhaar";
+import { extractFromDocument } from "../../lib/ocr/documentText";
+import { compressImage } from "../../lib/ocr/imagePrep";
+import { isIdName, patientFromDocuments, type PatientDraft } from "../../lib/ocr/patientDetails";
+import { errorMessage } from "../journey/ui";
 import { loadImage } from "../../lib/ocr/imagePrep";
 
 interface PatientData {
@@ -16,11 +21,13 @@ interface PatientData {
 interface Props {
   onClose: () => void;
   onRegistered: () => void;
-  wardOptions: string[];
-  insurerOptions: string[];
-  tpaOptions: string[];
+  wardOptions?: string[];
+  insurerOptions?: string[];
+  tpaOptions?: string[];
   tpaLabels?: ReadonlyMap<string, string>;
-  diagnosisOptions: string[];
+  diagnosisOptions?: string[];
+  /** Set when registering from a waiting email; the form starts with what its documents say. */
+  fromEmail?: { id: string; address: string; draft: PatientDraft; attachments: Array<{ name: string; mimeType: string }> };
 }
 
 function calculateAge(dateOfBirth: string): string {
@@ -33,20 +40,47 @@ function calculateAge(dateOfBirth: string): string {
   return String(Math.max(0, age));
 }
 
+const previewable = /\.(pdf|jpe?g|png|webp)$/i;
+
+/** The attachment shown first: an ID document when one is recognisable by name. */
+function emailDocumentIndex(attachments: Array<{ name: string }>): number {
+  const readable = attachments.map((item, index) => ({ ...item, index })).filter((item) => previewable.test(item.name));
+  return (readable.find((item) => isIdName(item.name)) ?? readable[0])?.index ?? -1;
+}
+
 function formatEditableAadhaar(value: string): string {
   const digits = value.replace(/\D/g, "").slice(0, 12);
   return digits.replace(/(\d{4})(?=\d)/g, "$1 ").trim();
 }
 
-export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _wardOptions, insurerOptions: _insurerOptions, tpaOptions: _tpaOptions, tpaLabels: _tpaLabels, diagnosisOptions: _diagnosisOptions }: Props) {
-  const [patient, setPatient] = useState<PatientData>({ fullName: "", dateOfBirth: "", age: "", gender: "", address: "", uhid: "" });
+export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _wardOptions, insurerOptions: _insurerOptions, tpaOptions: _tpaOptions, tpaLabels: _tpaLabels, diagnosisOptions: _diagnosisOptions, fromEmail }: Props) {
+  const [patient, setPatient] = useState<PatientData>(() => {
+    const draft = fromEmail?.draft;
+    return {
+      fullName: draft?.fullName ?? "",
+      dateOfBirth: draft?.dateOfBirth ?? "",
+      age: calculateAge(draft?.dateOfBirth ?? ""),
+      gender: draft?.gender ?? "",
+      address: draft?.address ?? "",
+      uhid: formatEditableAadhaar(draft?.uhid ?? ""),
+    };
+  });
   const [scanning, setScanning] = useState(false);
   const [ocrError, setOcrError] = useState("");
   const [extractionStatus, setExtractionStatus] = useState("");
   const [imagePreviewUrl, setImagePreviewUrl] = useState("");
+  const [previewType, setPreviewType] = useState("");
+  const [previewName, setPreviewName] = useState("");
+  /** Where the document in the left pane came from. */
+  const [source, setSource] = useState<"EMAIL" | "UPLOAD" | null>(null);
+  /** A file the operator chose in place of the email's document; saved to stage 1 after registration. */
+  const [replacement, setReplacement] = useState<File | null>(null);
+  const [loadingEmailDocument, setLoadingEmailDocument] = useState(false);
+  const [registeredWithWarning, setRegisteredWithWarning] = useState(false);
+  const draftRead = Boolean(fromEmail?.draft.fullName || fromEmail?.draft.uhid);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [ocrCompleted, setOcrCompleted] = useState(false);
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(fromEmail?.address ?? "");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -55,6 +89,79 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
     if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
   }, [imagePreviewUrl]);
 
+  // Shows the email's document in the left pane.
+  useEffect(() => {
+    if (!fromEmail) return;
+    const index = emailDocumentIndex(fromEmail.attachments);
+    if (index < 0) return;
+    let cancelled = false;
+    setLoadingEmailDocument(true);
+    axiosClient.get<Blob>(`/gmail/unmatched/${fromEmail.id}/attachments/${index}`, { responseType: "blob" })
+      .then(({ data }) => {
+        if (cancelled) return;
+        const name = fromEmail.attachments[index].name;
+        setImagePreviewUrl(URL.createObjectURL(data));
+        setPreviewType(data.type || (/\.pdf$/i.test(name) ? "application/pdf" : "image/jpeg"));
+        setPreviewName(name);
+        setSource("EMAIL");
+      })
+      .catch(() => !cancelled && setOcrError("The email's document could not be shown. Its attachments are still filed on registration."))
+      .finally(() => !cancelled && setLoadingEmailDocument(false));
+    return () => { cancelled = true; };
+  }, [fromEmail]);
+
+  /** A PDF chosen in place of the email's document is read for the same details. */
+  async function readPdf(file: File): Promise<void> {
+    const scanId = ++scanSequenceRef.current;
+    setScanning(true);
+    setOcrError("");
+    setOcrCompleted(false);
+    try {
+      const result = await extractFromDocument(file, "eligibility");
+      if (scanSequenceRef.current !== scanId) return;
+      const found = patientFromDocuments([{ name: file.name, text: result.rawText, fields: result.fields }], "");
+      setPatient((previous) => ({
+        ...previous,
+        fullName: found.fullName || previous.fullName,
+        uhid: found.uhid ? formatEditableAadhaar(found.uhid) : previous.uhid,
+        dateOfBirth: found.dateOfBirth || previous.dateOfBirth,
+        age: found.dateOfBirth ? calculateAge(found.dateOfBirth) : previous.age,
+        gender: found.gender || previous.gender,
+        address: found.address || previous.address,
+      }));
+      const extracted = [found.fullName && "Name", found.uhid && "ID No.", found.dateOfBirth && "DOB"].filter(Boolean);
+      setExtractionStatus(extracted.length ? `Extracted: ${extracted.join(", ")}` : "Nothing new could be read; please verify the fields");
+      setOcrCompleted(extracted.length > 0);
+    } catch {
+      if (scanSequenceRef.current === scanId) setOcrError("The PDF could not be read. You can enter the details manually.");
+    } finally {
+      if (scanSequenceRef.current === scanId) setScanning(false);
+    }
+  }
+
+  async function chooseFile(file: File): Promise<void> {
+    if (fromEmail && file.type === "application/pdf") {
+      if (file.size > maximumFileSize) {
+        setOcrError("PDF files must be 4 MB or smaller.");
+        return;
+      }
+      setImagePreviewUrl(URL.createObjectURL(file));
+      setPreviewType(file.type);
+      setPreviewName(file.name);
+      setSource("UPLOAD");
+      setReplacement(file);
+      await readPdf(file);
+      return;
+    }
+    if (fromEmail && ["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setPreviewType(file.type);
+      setPreviewName(file.name);
+      setSource("UPLOAD");
+      setReplacement(file);
+    }
+    await scanFile(file);
+  }
+
   async function scanFile(file: File): Promise<void> {
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
       setOcrError("Upload a JPG, PNG, or WEBP Aadhaar image.");
@@ -62,6 +169,7 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
     }
     const scanId = ++scanSequenceRef.current;
     setImagePreviewUrl(URL.createObjectURL(file));
+    setPreviewType(file.type);
     setScanning(true);
     setOcrError("");
     setExtractionStatus("");
@@ -101,7 +209,12 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
     scanSequenceRef.current += 1;
     setScanning(false);
     setImagePreviewUrl("");
-    setPatient({ fullName: "", dateOfBirth: "", age: "", gender: "", address: "", uhid: "" });
+    setPreviewType("");
+    setPreviewName("");
+    setSource(null);
+    setReplacement(null);
+    // Details read from the email's documents stay; the operator can still edit them.
+    if (!fromEmail) setPatient({ fullName: "", dateOfBirth: "", age: "", gender: "", address: "", uhid: "" });
     setExtractionStatus("");
     setOcrCompleted(false);
     setOcrError("");
@@ -118,17 +231,21 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
 
   function handleFile(event: ChangeEvent<HTMLInputElement>): void {
     const file = event.target.files?.[0];
-    if (file) void scanFile(file);
+    if (file) void chooseFile(file);
   }
 
   function handleDrop(event: DragEvent<HTMLDivElement>): void {
     event.preventDefault();
     const file = event.dataTransfer.files?.[0];
-    if (file) void scanFile(file);
+    if (file) void chooseFile(file);
   }
 
   async function registerPatient(event: FormEvent): Promise<void> {
     event.preventDefault();
+    if (registeredWithWarning) {
+      onClose();
+      return;
+    }
     if (!patient.uhid || patient.uhid.replace(/\D/g, "").length !== 12) {
       setError("Enter or extract a valid 12-digit Aadhaar number for the Patient UHID.");
       return;
@@ -136,7 +253,7 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
     setSubmitting(true);
     setError("");
     try {
-      await axiosClient.post("/patients", {
+      const details = {
         uhid: patient.uhid.replace(/\D/g, ""),
         fullName: patient.fullName.trim(),
         ...(patient.dateOfBirth ? { dateOfBirth: patient.dateOfBirth } : {}),
@@ -144,13 +261,35 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
         ...(patient.gender ? { gender: patient.gender } : {}),
         ...(patient.address ? { address: patient.address } : {}),
         ...(email.trim() ? { email: email.trim() } : {}),
-        verificationMethod: ocrCompleted ? "OCR" : "MANUAL",
-      });
+        verificationMethod: ocrCompleted || (source === "EMAIL" && draftRead) ? "OCR" : "MANUAL",
+      };
+      if (!fromEmail) {
+        await axiosClient.post("/patients", details);
+      } else {
+        // Registering files every attachment of the email on stage 1 and resolves the email.
+        const { data } = await axiosClient.post<{ journeyId: string }>(`/gmail/unmatched/${fromEmail.id}/register`, { patient: details, fields: fromEmail.draft.fields, reviewed: true });
+        if (replacement) {
+          try {
+            const file = replacement.type.startsWith("image/") ? await compressImage(replacement, maximumFileSize) : replacement;
+            const form = new FormData();
+            form.append("stage", "1");
+            form.append("kind", "GOV_ID");
+            form.append("file", file);
+            await axiosClient.post(`/journeys/${data.journeyId}/files`, form, { headers: { "Content-Type": "multipart/form-data" } });
+          } catch (uploadError) {
+            window.dispatchEvent(new CustomEvent("claims-updated"));
+            onRegistered();
+            setRegisteredWithWarning(true);
+            setError(`The patient was registered and the email's documents filed, but your replacement file was not saved: ${errorMessage(uploadError, "upload failed")}. Upload it on stage 1.`);
+            return;
+          }
+        }
+      }
       window.dispatchEvent(new CustomEvent("claims-updated"));
       onRegistered();
       onClose();
     } catch (requestError) {
-      setError("Unable to register the patient. Check the required fields and try again.");
+      setError(errorMessage(requestError, "Unable to register the patient. Check the required fields and try again."));
     } finally {
       setSubmitting(false);
     }
@@ -169,14 +308,22 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
         <form onSubmit={(event) => void registerPatient(event)}>
           <div className="grid grid-cols-1 gap-6 p-6 md:grid-cols-12">
             <div onDragOver={(event) => event.preventDefault()} onDrop={handleDrop} className="flex h-full flex-col justify-between rounded-xl border border-slate-200/80 bg-slate-50/80 p-4 md:col-span-5">
-              <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handleFile} className="sr-only" />
+              <input ref={fileInputRef} type="file" accept={fromEmail ? "image/jpeg,image/png,image/webp,application/pdf" : "image/jpeg,image/png,image/webp"} onChange={handleFile} className="sr-only" />
               {imagePreviewUrl ? (
                 <div>
+                  {source && (
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${source === "EMAIL" ? "bg-sky-50 text-sky-800" : "bg-slate-100 text-slate-700"}`}>{source === "EMAIL" ? "Received via Email" : "Uploaded by Operator"}</span>
+                      <span className="truncate text-[11px] text-slate-500" title={previewName}>{previewName}</span>
+                    </div>
+                  )}
                   <div className="rounded-lg border border-slate-200 bg-white p-2 shadow-sm">
-                    <img src={imagePreviewUrl} alt="Uploaded Aadhaar preview" className="max-h-48 w-full rounded-md object-contain" />
+                    {previewType === "application/pdf"
+                      ? <iframe src={imagePreviewUrl} title="Document preview" className="h-64 w-full rounded-md" />
+                      : <img src={imagePreviewUrl} alt="Uploaded Aadhaar preview" className="max-h-48 w-full rounded-md object-contain" />}
                   </div>
                   <div className="mt-3 flex justify-center gap-2">
-                    <button type="button" onClick={() => setIsPreviewOpen(true)} className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"><Eye size={14} /> Preview Full Image</button>
+                    <button type="button" onClick={() => setIsPreviewOpen(true)} className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"><Eye size={14} /> {fromEmail ? "Preview Full Document" : "Preview Full Image"}</button>
                     <button type="button" onClick={chooseReplacementImage} className="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">Replace</button>
                     <button type="button" onClick={removeImage} className="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">Remove</button>
                   </div>
@@ -189,11 +336,13 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
                   </div>
                   {ocrError && <p className="mt-2 text-center text-xs text-amber-700">{ocrError}</p>}
                 </div>
+              ) : loadingEmailDocument ? (
+                <p className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white p-6 text-xs font-medium text-teal-800"><span className="h-3 w-3 animate-spin rounded-full border-2 border-teal-600 border-t-transparent" />Loading the email's document…</p>
               ) : (
                 <button type="button" onClick={chooseReplacementImage} className="cursor-pointer rounded-xl border-2 border-dashed border-teal-600/30 bg-white p-6 text-center transition hover:border-teal-600">
                   <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-teal-50 text-teal-700"><Upload size={22} /></span>
                   <span className="mt-3 block text-sm font-semibold text-slate-800">Upload Aadhaar Card</span>
-                  <span className="mt-1 block text-xs text-slate-500">JPG, PNG, or WEBP • Auto-scans immediately</span>
+                  <span className="mt-1 block text-xs text-slate-500">{fromEmail ? "JPG, PNG, WEBP or PDF" : "JPG, PNG, or WEBP"} • Auto-scans immediately</span>
                   <span className="mt-4 inline-flex rounded-full bg-teal-700 px-4 py-2 text-xs font-medium text-white">Browse File</span>
                 </button>
               )}
@@ -213,10 +362,10 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
             </div>
           </div>
           <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-6 py-3.5">
-            <p className="text-xs text-slate-500">ID Verification: <span className="font-medium text-slate-700">{ocrCompleted ? "Aadhaar Verified (OCR)" : "Manual Entry Mode"}</span></p>
+            <p className="text-xs text-slate-500">ID Verification: <span className="font-medium text-slate-700">{source === "EMAIL" ? (draftRead ? "Email Attachment Verified (OCR)" : "Email Attachment Attached") : ocrCompleted ? "Aadhaar Verified (OCR)" : "Manual Entry Mode"}</span></p>
             <div className="flex items-center gap-3">
               <button type="button" onClick={onClose} className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Cancel</button>
-              <button type="submit" disabled={submitting} className="flex items-center gap-2 rounded-lg bg-teal-700 px-5 py-2 text-sm font-medium text-white shadow-sm hover:bg-teal-800 disabled:opacity-60">{submitting ? "Registering…" : "Register Patient"} <span aria-hidden="true">✓</span></button>
+              <button type="submit" disabled={submitting} className="flex items-center gap-2 rounded-lg bg-teal-700 px-5 py-2 text-sm font-medium text-white shadow-sm hover:bg-teal-800 disabled:opacity-60">{registeredWithWarning ? "Close" : submitting ? "Registering…" : "Register Patient"} <span aria-hidden="true">✓</span></button>
             </div>
           </div>
         </form>
@@ -225,7 +374,9 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/85 p-4" onMouseDown={(event) => event.target === event.currentTarget && setIsPreviewOpen(false)}>
           <div className="relative grid max-h-full max-w-full gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
             <button type="button" aria-label="Close image preview" onClick={() => setIsPreviewOpen(false)} className="absolute -right-2 -top-2 z-10 rounded-full bg-white p-2 text-slate-700 shadow"><X size={18} /></button>
-            <img src={imagePreviewUrl} alt="Full-size Aadhaar card preview" className="max-h-[85vh] max-w-[90vw] rounded-lg bg-white object-contain" />
+            {previewType === "application/pdf"
+              ? <iframe src={imagePreviewUrl} title="Full document preview" className="h-[85vh] w-[70vw] rounded-lg bg-white" />
+              : <img src={imagePreviewUrl} alt="Full-size Aadhaar card preview" className="max-h-[85vh] max-w-[90vw] rounded-lg bg-white object-contain" />}
             <section className="max-h-[85vh] overflow-y-auto rounded-xl bg-white p-4 text-slate-800">
               <h3 className="font-semibold">Extracted details</h3>
               <dl className="mt-3 space-y-3 text-sm">

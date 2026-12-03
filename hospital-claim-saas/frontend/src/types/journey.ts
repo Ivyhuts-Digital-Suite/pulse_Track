@@ -198,6 +198,10 @@ export interface GmailStatus extends GmailAccess {
   watchExpiresAt: string | null;
   pushConfigured: boolean;
   canConnect: boolean;
+  /** 0 when automatic checks are off. */
+  autoSyncSeconds: number;
+  /** Whether patients are created from documents that new senders email in. */
+  autoRegister: boolean;
 }
 
 export interface SyncResult {
