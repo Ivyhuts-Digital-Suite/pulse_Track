@@ -141,5 +141,13 @@ export function extractStageFields(group: StepGroup, text: string): Record<strin
 }
 
 export function looksLikeAadhaar(text: string): boolean {
-  return /aadh?aar|government of india|unique identification|\bUIDAI\b|मेरा/i.test(text);
+  return mentionsAadhaar(text) || /government of india|unique identification|\bUIDAI\b|मेरा/i.test(text);
+}
+
+/**
+ * Recognises "Aadhaar" and the common spellings "Aadhar" and "Adhar". A lone "adhar" inside a name
+ * such as "Gangadhar" is not one, so it has to start a word, including a capitalised one run onto a name.
+ */
+export function mentionsAadhaar(value: string): boolean {
+  return /aadhaa?r|(?:^|[^a-z])adhaa?r/i.test(value) || /[a-z]Adhaa?r/.test(value);
 }

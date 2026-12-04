@@ -166,6 +166,11 @@ CREATE TABLE IF NOT EXISTS email_messages (
   UNIQUE (hospital_id, gmail_id)
 );
 CREATE INDEX IF NOT EXISTS email_messages_journey_idx ON email_messages (journey_id, sent_at);
+-- Set while someone is registering or filing a waiting message, so that it is not worked on twice.
+ALTER TABLE email_messages ADD COLUMN IF NOT EXISTS claimed_at timestamptz;
+-- Why a message is waiting for a person, and how a filed one was matched.
+ALTER TABLE email_messages ADD COLUMN IF NOT EXISTS hold_reason text;
+ALTER TABLE email_messages ADD COLUMN IF NOT EXISTS match_basis text;
 
 CREATE TABLE IF NOT EXISTS email_contacts (
   id           text PRIMARY KEY,

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { axiosClient } from "../../api/axiosClient";
 import type { GmailStatus } from "../../types/journey";
-import { registerFromWaitingMail } from "./mailIntake";
+import { identifyHeldMail, registerFromWaitingMail } from "./mailIntake";
 
 /** Checks the mailbox while the app is on screen, and tells open views to reload when mail changes. */
 export function useMailAutoSync(): void {
@@ -11,7 +11,7 @@ export function useMailAutoSync(): void {
     let delay = 0;
     let revision: string | null = null;
     let running = false;
-    let register = false;
+    let autoRegister = false;
 
     async function tick(): Promise<void> {
       window.clearTimeout(timer);
@@ -26,7 +26,7 @@ export function useMailAutoSync(): void {
             window.dispatchEvent(new CustomEvent("mail-updated"));
           }
           // Not awaited: reading documents must not delay the next mailbox check.
-          if (!stopped && register) void registerFromWaitingMail().catch(() => undefined);
+          if (!stopped) void registerFromWaitingMail(autoRegister).catch(() => undefined).then(() => identifyHeldMail()).catch(() => undefined);
         }
       } catch {
         // The Gmail panel and Settings explain connection problems. The next check tries again.
@@ -42,7 +42,7 @@ export function useMailAutoSync(): void {
     axiosClient.get<GmailStatus>("/gmail/status").then(({ data }) => {
       if (stopped || !data.allowed || !data.configured || !data.autoSyncSeconds) return;
       delay = data.autoSyncSeconds * 1000;
-      register = data.autoRegister;
+      autoRegister = data.autoRegister;
       void tick();
     }).catch(() => undefined);
     document.addEventListener("visibilitychange", whenVisible);

@@ -15,7 +15,7 @@ const minimumWellFormedConfidence = 40;
 const shortLeadingConfidence = 80;
 
 // Words that decide how a line is interpreted are never discarded.
-const keywords = /^(?:dob|d\.o\.b\.?|date|birth|year|male|female|transgender|address:?|vid:?|enrol{1,2}ment|name:?|to|[sdwc]\/[o0]:?|government|india|aadh?aar)$/i;
+const keywords = /^(?:dob|d\.o\.b\.?|date|birth|year|male|female|transgender|address:?|vid:?|enrol{1,2}ment|name:?|to|[sdwc]\/[o0]:?|government|india|aadhaa?r|adhaa?r)$/i;
 
 // Short names that are real, so they are kept even when read with modest confidence.
 const shortNames = new Set(["om", "md", "mr", "raj", "sri", "ram", "jai", "dev", "ali", "anu", "sai", "ana", "ravi", "k", "mo"]);

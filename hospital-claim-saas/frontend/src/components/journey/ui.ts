@@ -27,3 +27,27 @@ export function toAmount(value: string): number | undefined {
   const number = Number(text);
   return Number.isFinite(number) && number >= 0 ? number : undefined;
 }
+
+export interface FailureDetails {
+  code?: string;
+  message?: string;
+  existingPatient?: { patientId: string; fullName: string };
+}
+
+/** What the server said about a failed request, including requests that expected a file back. */
+export async function failureDetails(failure: unknown): Promise<FailureDetails> {
+  const data = (failure as { response?: { data?: unknown } } | undefined)?.response?.data;
+  if (!(data instanceof Blob)) return (data ?? {}) as FailureDetails;
+  try {
+    return JSON.parse(await data.text()) as FailureDetails;
+  } catch {
+    return {};
+  }
+}
+
+/** The email was filed or dismissed elsewhere, so it should leave the pending list. */
+export const isNoLongerWaiting = (code: string | undefined): boolean => code === "ALREADY_FILED" || code === "NOT_WAITING";
+
+export const goneMessage = (code: string | undefined): string => code === "ALREADY_FILED"
+  ? "That email has already been filed. It has been removed from the pending list."
+  : "That email is no longer waiting. It has been removed from the pending list.";

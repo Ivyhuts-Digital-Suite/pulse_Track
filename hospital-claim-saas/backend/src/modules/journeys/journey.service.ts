@@ -21,6 +21,7 @@ import { UserRole } from "../../types/workflow.types";
 import { driveAccess } from "../drive/drive.access";
 import { gmailAccess } from "../gmail/gmail.access";
 import { legacyData, legacyPlacement } from "./journey.legacy";
+import { isIdCard } from "./journey.idcards";
 import { canEditStage, deriveJourney, insurerState } from "./journey.state";
 import type { StageNumber } from "./journey.types";
 
@@ -241,6 +242,7 @@ export async function journeyDetail(journey: JourneyRecord, user: AuthenticatedU
       const hidden = (file.source === "EMAIL" && !access.allowed) || (Boolean(driveFileId) && !drive.allowed);
       return {
         ...file,
+        idCard: isIdCard(file, claim?.patient.patientId ?? patient?.uhid ?? ""),
         storage: driveFileId ? "DRIVE" as const : "DATABASE" as const,
         driveLink: hidden ? null : driveLink ?? null,
         ...(hidden ? { originalName: file.source === "EMAIL" ? "Email attachment" : "Document", rawText: "", fields: {} } : {}),

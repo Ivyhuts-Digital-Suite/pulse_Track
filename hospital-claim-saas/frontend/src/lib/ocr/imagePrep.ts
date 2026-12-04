@@ -1,3 +1,5 @@
+import { isHeic, toJpeg } from "../files";
+
 /** Fractions of the source image. */
 export interface Region {
   x: number;
@@ -13,9 +15,10 @@ const targetScale = 3;
 // Keeps large phone photos within canvas and memory limits.
 const maximumSide = 3600;
 
-export function loadImage(file: Blob): Promise<HTMLImageElement> {
+export async function loadImage(file: Blob): Promise<HTMLImageElement> {
+  const source = isHeic(file.type) ? await toJpeg(file) : file;
   return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
+    const url = URL.createObjectURL(source);
     const image = new Image();
     image.onload = () => {
       URL.revokeObjectURL(url);

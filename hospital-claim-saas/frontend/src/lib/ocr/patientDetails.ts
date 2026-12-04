@@ -1,6 +1,6 @@
 /** Works out who a set of emailed documents is about. */
 import { findAadhaarNumber, parseAadhaarText, cleanPersonName, type AadhaarDetails } from "./aadhaar";
-import { looksLikeAadhaar } from "./stageExtractors";
+import { looksLikeAadhaar, mentionsAadhaar } from "./stageExtractors";
 
 export interface ReadDocument {
   name: string;
@@ -20,7 +20,7 @@ export interface PatientDraft {
   fields: Record<string, string>;
 }
 
-export const isIdName = (name: string): boolean => /aadh?aar|identity|passport|voter|(^|[^a-z])(id|pan)([^a-z]|$)/i.test(name);
+export const isIdName = (name: string): boolean => mentionsAadhaar(name) || /identity|passport|voter|(^|[^a-z])(id|pan)([^a-z]|$)/i.test(name);
 
 /** Some documents print an ID number with a space between every digit. */
 const joinDigits = (text: string): string => text.replace(/(?<!\d ?)(?:\d[ \t]){11}\d(?![ \t]?\d)/g, (run) => run.replace(/\s/g, ""));
@@ -49,7 +49,7 @@ function labelledInsurer(text: string): string {
 
 /** A number is taken when it is labelled as an ID number, or passes the check digit. */
 function labelledNumber(text: string): string {
-  const match = /(?:aadh?aar|\buhid\b)[^\n]{0,60}?(?:\n[^\n\d]{0,40})?(?<!\d)([2-9]\d{3}[ -]?\d{4}[ -]?\d{4})(?![ -]?\d)/i.exec(text);
+  const match = /(?:aadhaa?r|\badhaa?r|\buhid\b)[^\n]{0,60}?(?:\n[^\n\d]{0,40})?(?<!\d)([2-9]\d{3}[ -]?\d{4}[ -]?\d{4})(?![ -]?\d)/i.exec(text);
   if (match) return match[1].replace(/\D/g, "");
   const found = findAadhaarNumber([text]);
   return found.checked ? found.number.replace(/\D/g, "") : "";

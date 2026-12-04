@@ -102,6 +102,20 @@ export interface JourneyFile {
   driveLink: string | null;
   uploadedBy: string | null;
   uploadedAt: string;
+  /** The patient's government ID card, however it is labelled. */
+  idCard?: boolean;
+  /** The email the document came in, when it came by email. */
+  emailMessageId?: string;
+}
+
+export type NoticeKind = "approval" | "settlement" | "rejection";
+
+/** What became of an email that goes to the patient by itself. */
+export interface PatientNotice {
+  status: "SENT" | "FAILED";
+  at: string;
+  to?: string;
+  message?: string;
 }
 
 export interface DriveStatus {
@@ -133,6 +147,23 @@ export interface JourneyEmail {
   suggestion?: InsurerDecision;
   attachments: Array<{ name: string; mimeType: string; size: number; skipped?: string }>;
   sentAt: string;
+  /** On waiting messages: someone is registering or filing it right now. */
+  registering?: boolean;
+  /** On waiting messages: why it was not filed by itself. */
+  holdReason?: string;
+  /** Filed only because the sender had one active patient; its documents are checked once read. */
+  provisional?: boolean;
+  /** On waiting messages: the registered patients who use the sender's address. */
+  senderPatients?: PatientMatch[];
+}
+
+/** A registered patient that a waiting email may belong to. */
+export interface PatientMatch {
+  patientId: string;
+  fullName: string;
+  activeJourneyId: string | null;
+  activeHasClaim: boolean;
+  canStartNew: boolean;
 }
 
 export type InsurerState = "NOT_SUBMITTED" | "SUBMITTED" | "QUERY" | "REPLIED" | "APPROVED" | "PARTIAL" | "REJECTED";
@@ -148,6 +179,11 @@ export const decisionLabels: Record<InsurerDecision, string> = {
 type SendMethod = "EMAIL" | "MANUAL" | "LEGACY";
 
 export interface JourneyData {
+  /** Per stage, details filled from documents that nobody has confirmed yet. */
+  autoFields?: Record<string, string[]>;
+  /** Per stage, details an operator typed, changed or cleared. Documents never replace these. */
+  manualFields?: Record<string, string[]>;
+  notices?: Partial<Record<NoticeKind, PatientNotice>>;
   fields?: Record<string, Record<string, string>>;
   hospital?: { requestedAt?: string; requestedTo?: string; method?: SendMethod };
   draft?: { detectedAt: string; subject: string; diagnosis?: string; amount?: number };

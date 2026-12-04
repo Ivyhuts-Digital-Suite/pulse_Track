@@ -6,12 +6,14 @@ import { transaction } from "../../config/db";
 import { env } from "../../config/env";
 import { findActiveHospitalId } from "../../repositories/hospital.repository";
 import {
+  claimEmail,
   dismissEmail,
+  emailState,
   findEmail,
   findGmailState,
   listContacts,
-  listUnmatchedEmails,
   mailRevision,
+  releaseEmail,
   replaceContacts,
   type EmailContact,
 } from "../../repositories/email.repository";
@@ -23,11 +25,12 @@ import { UserRole } from "../../types/workflow.types";
 import { recordAuditEvent } from "../audit/audit.service";
 import { canEditStage } from "../journeys/journey.state";
 import type { StageNumber } from "../journeys/journey.types";
-import { patientSchema, registerPatient } from "../patients/patients.controller";
+import { hospitalChoice, patientSchema, registerPatient } from "../patients/patients.controller";
 import { consentPage, escapeHtml } from "../shared/consentPage";
 import { gmailAccess } from "./gmail.access";
 import { canStartGmailConsent, gmailScopes, isGmailConfigured, mailGateway, oauthClient } from "./gmail.client";
-import { assignUnmatched, autoSync, renewWatch, syncMailbox, unmatchedAttachment } from "./gmail.sync";
+import { assignUnmatched, autoSync, identifyWaiting, recheckFiling, renewWatch, syncMailbox, unmatchedAttachment } from "./gmail.sync";
+import { waitingEmails } from "./gmail.waiting";
 
 /** Blocks accounts that may not use the mailbox, and explains when Gmail is not set up. */
 export function requireGmail(req: Request, res: Response, next: NextFunction): void {
@@ -153,9 +156,40 @@ export async function watch(req: Request, res: Response, next: NextFunction): Pr
 
 export async function unmatched(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    res.json(await listUnmatchedEmails(req.user!.hospitalId));
+    res.json(await waitingEmails(req.user!.hospitalId));
   } catch (error) {
     next(error);
+  }
+}
+
+interface Reply {
+  status: number;
+  body?: object;
+}
+
+const alreadyFiled: Reply = { status: 409, body: { code: "ALREADY_FILED", message: "This email has already been filed." } };
+const notWaiting: Reply = { status: 404, body: { code: "NOT_WAITING", message: "That message is no longer waiting." } };
+const inProgress: Reply = { status: 409, body: { code: "IN_PROGRESS", message: "This email is being registered or filed right now. Wait a moment." } };
+
+const send = (res: Response, reply: Reply): void => {
+  if (reply.body) res.status(reply.status).json(reply.body);
+  else res.status(reply.status).end();
+};
+
+/**
+ * Marks a waiting message as being worked on for as long as the work takes, so that nobody else
+ * registers or files it meanwhile. The mark is lifted before the answer goes out.
+ */
+async function whileClaimed(hospitalId: string, emailId: string, work: () => Promise<Reply>): Promise<Reply> {
+  if (!await claimEmail(emailId, hospitalId)) {
+    const state = await emailState(emailId, hospitalId);
+    if (!state || state.dismissed) return notWaiting;
+    return state.filed ? alreadyFiled : inProgress;
+  }
+  try {
+    return await work();
+  } finally {
+    await releaseEmail(emailId).catch((error: unknown) => console.error("A message could not be released", error instanceof Error ? error.message : error));
   }
 }
 
@@ -178,12 +212,15 @@ export async function assign(req: Request, res: Response, next: NextFunction): P
       return;
     }
     const journey = await findJourney(journeyId, req.user!.hospitalId);
-    if (!journey || await assignUnmatched(req.user!.hospitalId, emailId, journeyId, stage) === "missing") {
-      res.status(404).json({ message: "The message or journey was not found" });
+    if (!journey) {
+      res.status(404).json({ message: "The journey was not found" });
       return;
     }
-    await recordAuditEvent(req.user!, journey.claimId ?? journey._id, "EMAIL_ASSIGNED", { stage });
-    res.status(204).end();
+    send(res, await whileClaimed(req.user!.hospitalId, emailId, async () => {
+      if (await assignUnmatched(req.user!.hospitalId, emailId, journeyId, stage) === "missing") return notWaiting;
+      await recordAuditEvent(req.user!, journey.claimId ?? journey._id, "EMAIL_ASSIGNED", { stage });
+      return { status: 204 };
+    }));
   } catch (error) {
     next(error);
   }
@@ -193,6 +230,10 @@ export async function attachmentContent(req: Request, res: Response, next: NextF
   try {
     const emailId = String(req.params.id);
     const index = Number(req.params.index);
+    if (isId(emailId) && (await emailState(emailId, req.user!.hospitalId))?.filed) {
+      send(res, alreadyFiled);
+      return;
+    }
     const file = isId(emailId) && Number.isInteger(index) && index >= 0 ? await unmatchedAttachment(req.user!.hospitalId, emailId, index) : null;
     if (!file) {
       res.status(404).json({ message: "That attachment cannot be read" });
@@ -211,8 +252,11 @@ const detail = z.string().trim().max(200).optional();
 const registerSchema = z.object({
   patient: patientSchema,
   fields: z.object({ patientName: detail, policyNumber: detail, insurerName: detail, memberId: detail, sumInsured: detail }).strict().optional(),
+  /** Details the documents offered that the operator removed. */
+  cleared: z.array(z.enum(["policyNumber", "insurerName", "memberId", "sumInsured"])).max(4).optional(),
   /** True when an operator checked the details in the registration form. */
   reviewed: z.boolean(),
+  ...hospitalChoice,
 }).strict();
 
 /** Creates a patient from a waiting message and files its documents on the new journey. */
@@ -231,8 +275,12 @@ export async function registerFromEmail(req: Request, res: Response, next: NextF
     }
     const reviewed = parsed.data.reviewed as boolean;
     const email = await findEmail(emailId, req.user!.hospitalId);
-    if (!email || email.journeyId) {
-      res.status(404).json({ message: "That message is no longer waiting" });
+    if (!email) {
+      send(res, notWaiting);
+      return;
+    }
+    if (email.journeyId) {
+      send(res, alreadyFiled);
       return;
     }
     if (!reviewed && (env.GMAIL_AUTO_REGISTER === "false" || email.senderType !== "UNKNOWN" || email.direction !== "INBOUND")) {
@@ -240,40 +288,63 @@ export async function registerFromEmail(req: Request, res: Response, next: NextF
       return;
     }
     const given = parsed.data.patient as z.infer<typeof patientSchema>;
-    const created = await registerPatient(req.user!, {
-      ...given,
-      uhid,
-      // Without a review the sender is the only address that can be trusted to be theirs.
-      email: reviewed ? given.email : email.fromAddress,
-      verificationMethod: reviewed ? given.verificationMethod ?? "MANUAL" : "OCR",
-    }, { requestHospital: reviewed });
-    if (!created?.journey) {
-      const existing = await findPatientByUhid(req.user!.hospitalId, uhid);
-      res.status(409).json({
-        message: existing
-          ? `This ID number is already registered to ${existing.fullName}. Attach the email to them instead.`
-          : "A patient with this ID number is already registered. Attach the email to them instead.",
-        existingPatient: existing ? { patientId: existing._id, fullName: existing.fullName } : undefined,
+    send(res, await whileClaimed(req.user!.hospitalId, emailId, async () => {
+      const created = await registerPatient(req.user!, {
+        ...given,
+        uhid,
+        // Without a review the sender is the only address that can be trusted to be theirs.
+        email: reviewed ? given.email : email.fromAddress,
+        verificationMethod: reviewed ? given.verificationMethod ?? "MANUAL" : "OCR",
+      }, {
+        // Only a person can ask for the hospital to be written to.
+        requestHospital: reviewed && parsed.data.requestHospital === true,
+        hospitalEmail: parsed.data.hospitalEmail as string | undefined,
       });
-      return;
-    }
-    const journeyId = created.journey._id;
-    const fields = Object.fromEntries(Object.entries((parsed.data.fields ?? {}) as Record<string, string | undefined>).filter(([, value]) => value)) as Record<string, string>;
-    if (Object.keys(fields).length > 0) {
-      await transaction(async (client) => {
-        const journey = await findJourney(journeyId, req.user!.hospitalId, { client, lock: true });
-        if (journey) await saveJourneyData(journey._id, { ...journey.data, fields: { ...journey.data.fields, "1": { ...fields, ...journey.data.fields?.["1"] } } }, client);
-      });
-    }
-    // If filing fails here, the next mailbox check files it, since the sender is now a known patient.
-    const filed = await assignUnmatched(req.user!.hospitalId, emailId, journeyId, 1, "PATIENT")
-      .then(() => true)
-      .catch((error: unknown) => {
-        console.error("The new patient's documents could not be filed yet", error instanceof Error ? error.message : error);
-        return false;
-      });
-    await recordAuditEvent(req.user!, journeyId, "PATIENT_REGISTERED_FROM_EMAIL", { reviewed });
-    res.status(201).json({ journeyId, patientName: created.patient.fullName, filed, hospitalRequest: created.hospitalRequest });
+      if (!created?.journey) {
+        const existing = await findPatientByUhid(req.user!.hospitalId, uhid);
+        return {
+          status: 409,
+          body: {
+            message: existing
+              ? `This ID number is already registered to ${existing.fullName}. Attach the email to them instead.`
+              : "A patient with this ID number is already registered. Attach the email to them instead.",
+            existingPatient: existing ? { patientId: existing._id, fullName: existing.fullName } : undefined,
+          },
+        };
+      }
+      const journeyId = created.journey._id;
+      const fields = Object.fromEntries(Object.entries((parsed.data.fields ?? {}) as Record<string, string | undefined>).filter(([, value]) => value)) as Record<string, string>;
+      let filed = false;
+      // The patient exists from here on, so a failure is reported alongside them rather than as a failed registration.
+      try {
+        const cleared = (parsed.data.cleared ?? []) as string[];
+        if (Object.keys(fields).length > 0 || cleared.length > 0) {
+          await transaction(async (client) => {
+            const journey = await findJourney(journeyId, req.user!.hospitalId, { client, lock: true });
+            if (journey) await saveJourneyData(journey._id, {
+              ...journey.data,
+              fields: { ...journey.data.fields, "1": { ...fields, ...journey.data.fields?.["1"] } },
+              manualFields: { ...journey.data.manualFields, "1": cleared },
+            }, client);
+          });
+        }
+        filed = await assignUnmatched(req.user!.hospitalId, emailId, journeyId, 1, "PATIENT") === "assigned";
+      } catch (error) {
+        console.error("The new patient's documents could not be filed", error instanceof Error ? error.message : error);
+      }
+      await recordAuditEvent(req.user!, journeyId, "PATIENT_REGISTERED_FROM_EMAIL", { reviewed, filed });
+      return {
+        status: 201,
+        body: {
+          journeyId,
+          patientId: created.patient._id,
+          patientName: created.patient.fullName,
+          filed,
+          ...(filed ? {} : { filingError: "The patient was registered, but the email's documents could not be filed." }),
+          hospitalRequest: created.hospitalRequest,
+        },
+      };
+    }));
   } catch (error) {
     next(error);
   }
@@ -301,25 +372,31 @@ export async function attachToPatient(req: Request, res: Response, next: NextFun
     const hospitalId = req.user!.hospitalId;
     const { patientId, newEpisode } = parsed.data as { patientId: string; newEpisode: boolean };
     const [email, patient] = await Promise.all([findEmail(emailId, hospitalId), findTenantPatient(patientId, hospitalId)]);
-    if (!email || email.journeyId || email.direction !== "INBOUND" || !patient) {
+    if (!email || email.direction !== "INBOUND" || !patient) {
       res.status(404).json({ message: "That message or patient was not found" });
       return;
     }
-    let journey = newEpisode ? null : currentEpisode(await openEpisodes(hospitalId, patient._id));
-    let started = false;
-    if (!journey) {
-      journey = await insertJourney({ hospitalId, patientId: patient._id });
-      started = Boolean(journey);
-      // A journey waiting for its claim already exists; that is the new episode.
-      journey ??= await findOpenPatientJourney(patient._id, hospitalId);
-    }
-    if (!journey || await assignUnmatched(hospitalId, emailId, journey._id, 1, "PATIENT") === "missing") {
-      res.status(409).json({ message: "The email could not be attached. Refresh and try again." });
-      return;
-    }
-    await linkPatientEmail(patient._id, hospitalId, email.fromAddress);
-    await recordAuditEvent(req.user!, journey.claimId ?? journey._id, "EMAIL_ATTACHED_TO_PATIENT", { newEpisode: started });
-    res.json({ journeyId: journey._id, patientName: patient.fullName, newEpisode: started });
+    send(res, await whileClaimed(hospitalId, emailId, async () => {
+      let journey = newEpisode ? null : currentEpisode(await openEpisodes(hospitalId, patient._id));
+      let started = false;
+      if (!journey) {
+        journey = await insertJourney({ hospitalId, patientId: patient._id });
+        started = Boolean(journey);
+        // A journey waiting for its claim already exists; that is the new episode.
+        journey ??= await findOpenPatientJourney(patient._id, hospitalId);
+      }
+      const failed: Reply = { status: 502, body: { message: "The documents could not be filed. Try again." } };
+      if (!journey) return failed;
+      try {
+        if (await assignUnmatched(hospitalId, emailId, journey._id, 1, "PATIENT") === "missing") return notWaiting;
+      } catch (error) {
+        console.error("A message could not be attached to a patient", error instanceof Error ? error.message : error);
+        return failed;
+      }
+      await linkPatientEmail(patient._id, hospitalId, email.fromAddress);
+      await recordAuditEvent(req.user!, journey.claimId ?? journey._id, "EMAIL_ATTACHED_TO_PATIENT", { newEpisode: started });
+      return { status: 200, body: { journeyId: journey._id, patientName: patient.fullName, newEpisode: started } };
+    }));
   } catch (error) {
     next(error);
   }
@@ -328,15 +405,70 @@ export async function attachToPatient(req: Request, res: Response, next: NextFun
 export async function dismiss(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const emailId = String(req.params.id);
-    if (!isId(emailId) || !await dismissEmail(emailId, req.user!.hospitalId)) {
+    if (!isId(emailId)) {
       res.status(404).json({ message: "Message not found" });
       return;
     }
-    res.status(204).end();
+    send(res, await whileClaimed(req.user!.hospitalId, emailId, async () =>
+      await dismissEmail(emailId, req.user!.hospitalId) ? { status: 204 } : notWaiting));
   } catch (error) {
     next(error);
   }
 }
+
+const readTextSchema = z.object({ text: z.string().max(200000) }).strict();
+
+/** Checks a provisionally filed message against what was read from its documents. */
+export async function recheck(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const emailId = String(req.params.id);
+    const parsed = readTextSchema.safeParse(req.body);
+    if (!isId(emailId) || !parsed.success) {
+      res.status(400).json({ message: "Send the text read from the documents" });
+      return;
+    }
+    const email = await findEmail(emailId, req.user!.hospitalId);
+    if (!email?.stage || !canEditStage(req.user!.role, email.stage)) {
+      res.status(email ? 403 : 404).json({ message: email ? readOnly : "Message not found" });
+      return;
+    }
+    const result = await recheckFiling(req.user!.hospitalId, emailId, parsed.data.text as string);
+    if (result.status === "returned") await recordAuditEvent(req.user!, email.journeyId!, "EMAIL_RETURNED_FOR_REVIEW", { reason: result.reason });
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+const identifySchema = z.object({ texts: z.array(z.object({ index: z.number().int().min(0).max(50), text: z.string().max(60000) }).strict()).max(10) }).strict();
+
+/** Files a waiting hospital or insurer message when the text read from its documents names one active patient. */
+export async function identify(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const emailId = String(req.params.id);
+    const parsed = identifySchema.safeParse(req.body);
+    if (!isId(emailId) || !parsed.success) {
+      res.status(400).json({ message: "Send the text read from the attachments" });
+      return;
+    }
+    const email = await findEmail(emailId, req.user!.hospitalId);
+    if (!email) {
+      send(res, notWaiting);
+      return;
+    }
+    if (!canEditStage(req.user!.role, email.senderType === "INSURER" ? 3 : 2)) {
+      res.status(403).json({ message: readOnly });
+      return;
+    }
+    const result = await identifyWaiting(req.user!.hospitalId, emailId, parsed.data.texts as Array<{ index: number; text: string }>);
+    if (result.journeyId) await recordAuditEvent(req.user!, result.journeyId, "EMAIL_FILED_FROM_DOCUMENTS", {});
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+const readOnly = "Your role cannot file documents on that stage";
 
 const contactsSchema = z.object({
   contacts: z.array(z.object({

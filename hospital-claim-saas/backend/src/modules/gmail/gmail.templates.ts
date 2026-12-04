@@ -58,6 +58,37 @@ export function queryReplyMail(subject: MailSubject, note: string, documents: st
   ]);
 }
 
+export function approvalNoticeMail(subject: MailSubject, details: { approved?: number; claimed?: number; reference?: string }) {
+  return compose(subject, "Your insurance claim has been approved", [
+    `Dear ${subject.patientName},`,
+    "Your insurance company has approved your hospital claim.",
+    [
+      subject.claimNumber ? `Claim: ${subject.claimNumber}` : "",
+      details.claimed !== undefined ? `Claimed amount: ${money(details.claimed)}` : "",
+      details.approved !== undefined ? `Approved by insurer: ${money(details.approved)}` : "",
+      details.reference ? `Insurer reference: ${details.reference}` : "",
+    ].filter(Boolean).join("\n"),
+    "We will write to you again once the claim has been settled. Contact the hospital billing desk if you have questions.",
+    "Regards,\nHospital Insurance Desk",
+  ]);
+}
+
+export function settlementNoticeMail(subject: MailSubject, details: { paid?: number; utr?: string; patientPaid?: number; receiptNo?: string }) {
+  return compose(subject, "Your insurance claim has been settled", [
+    `Dear ${subject.patientName},`,
+    "Your hospital claim has been settled by your insurance company.",
+    [
+      subject.claimNumber ? `Claim: ${subject.claimNumber}` : "",
+      details.paid !== undefined ? `Paid by insurer: ${money(details.paid)}` : "",
+      details.utr ? `Transaction reference: ${details.utr}` : "",
+      details.patientPaid !== undefined ? `Collected from you: ${money(details.patientPaid)}` : "",
+      details.receiptNo ? `Receipt number: ${details.receiptNo}` : "",
+    ].filter(Boolean).join("\n"),
+    "Thank you. Contact the hospital billing desk if you have questions.",
+    "Regards,\nHospital Insurance Desk",
+  ]);
+}
+
 export function denialNoticeMail(subject: MailSubject, details: { partial: boolean; reason: string; payable: number; approved?: number; claimed?: number }) {
   return compose(subject, details.partial ? "Your insurance claim was partly approved" : "Your insurance claim was not approved", [
     `Dear ${subject.patientName},`,

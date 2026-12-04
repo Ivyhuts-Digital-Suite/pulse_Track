@@ -9,11 +9,12 @@ import { findTenantPatient, setPatientEmail, type PatientRecord } from "../../re
 import { WorkflowStage } from "../../types/workflow.types";
 import { recordAuditEvent } from "../audit/audit.service";
 import { gmailAccess } from "../gmail/gmail.access";
-import { sendJourneyMail, type JourneyMail } from "../gmail/gmail.send";
-import { denialNoticeMail, hospitalRequestMail, insurerSubmissionMail, queryReplyMail, type MailSubject } from "../gmail/gmail.templates";
+import { MailSendError, sendJourneyMail, type JourneyMail } from "../gmail/gmail.send";
+import { approvalNoticeMail, denialNoticeMail, hospitalRequestMail, insurerSubmissionMail, queryReplyMail, settlementNoticeMail, type MailSubject } from "../gmail/gmail.templates";
+import { isIdCard } from "./journey.idcards";
 import { claimNumber, patientEmailOf } from "./journey.service";
 import { canEditStage, deriveJourney, hospitalStage, insurerState, patientBalance, patientStage } from "./journey.state";
-import type { InsurerProgress, JourneyData, StageNumber } from "./journey.types";
+import type { InsurerProgress, JourneyData, NoticeKind, StageNumber } from "./journey.types";
 
 export class ActionError extends Error {
   constructor(readonly status: number, message: string) {
@@ -29,7 +30,16 @@ const text = z.string().trim().max(2000);
 
 const schemas = {
   requestHospital: z.object({ to: optionalEmail, send: z.boolean() }).strict(),
-  submitInsurer: z.object({ to: optionalEmail, send: z.boolean(), claimedAmount: amount.positive(), includeGovId: z.boolean().default(false), note: text.optional() }).strict(),
+  submitInsurer: z.object({
+    to: optionalEmail,
+    send: z.boolean(),
+    claimedAmount: amount.positive(),
+    // Insurers need the patient's government ID, so it goes unless the operator leaves it out.
+    includeGovId: z.boolean().default(true),
+    /** Other stage 1 documents the operator chose to send. */
+    extraFileIds: z.array(z.string().regex(/^[a-f\d]{24}$/i)).max(20).default([]),
+    note: text.optional(),
+  }).strict(),
   decide: z.object({
     decision: z.enum(["APPROVED", "PARTIAL", "QUERY", "REJECTED"]),
     approvedAmount: amount.optional(),
@@ -47,6 +57,7 @@ const schemas = {
     notes: text.optional(),
   }).strict(),
   setPatientEmail: z.object({ email: z.union([email, z.literal("")]) }).strict(),
+  sendNotice: z.object({ kind: z.enum(["approval", "settlement", "rejection"]) }).strict(),
 };
 
 export type ActionName = keyof typeof schemas;
@@ -62,6 +73,8 @@ export const actionStages: Record<ActionName, StageNumber> = {
   recordPayment: 4,
   notifyDenial: 5,
   markCollected: 6,
+  // Open to everyone who can take the step that sends it.
+  sendNotice: 6,
 };
 
 export function isActionName(value: string): value is ActionName {
@@ -105,6 +118,35 @@ function history(insurer: InsurerProgress | undefined, event: string, note?: str
   return [...(insurer?.history ?? []), { at: new Date().toISOString(), event, ...(note ? { note } : {}) }].slice(-50);
 }
 
+/** Emails the patient the outcome of their claim, once. */
+async function emailPatient(context: Context, kind: NoticeKind): Promise<void> {
+  const { data, claim } = context;
+  const state = insurerState(data);
+  const applies = kind === "approval" ? state === "APPROVED"
+    : kind === "rejection" ? state === "REJECTED"
+      : data.collection?.outcome === "SETTLED_INSURANCE";
+  if (!applies) throw new ActionError(409, "There is nothing to tell the patient yet.");
+  if (data.notices?.[kind]?.status === "SENT" || (kind === "rejection" && data.denial?.notifiedAt)) {
+    throw new ActionError(409, "The patient has already been told.");
+  }
+  const to = patientEmailOf(context.journey, context.patient);
+  if (!to) throw new ActionError(400, "No email address is saved for the patient. Add it on stage 1, then send again.");
+
+  const subject = mailSubject(context);
+  const claimed = data.insurer?.claimedAmount ?? claim?.encounter.estimatedAmount;
+  const payable = patientBalance(data) ?? claimed ?? 0;
+  const mail = kind === "approval"
+    ? approvalNoticeMail(subject, { approved: data.insurer?.approvedAmount, claimed, reference: data.insurer?.reference })
+    : kind === "settlement"
+      ? settlementNoticeMail(subject, { paid: data.collection?.insuranceAmount, utr: data.collection?.utr, patientPaid: data.collection?.patientAmount, receiptNo: data.collection?.receiptNo })
+      : denialNoticeMail(subject, { partial: false, reason: data.insurer?.reason ?? "Not stated", payable, claimed });
+  await deliver(context, { to, recipientType: "PATIENT", stage: kind === "approval" ? 3 : kind === "rejection" ? 5 : 6, ...mail });
+
+  const at = new Date().toISOString();
+  data.notices = { ...data.notices, [kind]: { status: "SENT", at, to } };
+  if (kind === "rejection") data.denial = { notifiedAt: at, notifiedTo: to, method: "EMAIL", payableAmount: payable };
+}
+
 type Handlers = { [Name in ActionName]: (context: Context, input: z.infer<(typeof schemas)[Name]>) => Promise<void> };
 
 const handlers: Handlers = {
@@ -130,13 +172,19 @@ const handlers: Handlers = {
     const claim = requireClaim(context);
     const { data } = context;
     if (insurerState(data) !== "NOT_SUBMITTED") throw new ActionError(409, "This claim has already been submitted.");
+    delete data.notices;
     const snapshot = { hasClaim: true, claimClosed: claim.isClosed, data, files: context.files };
     if (patientStage(snapshot) !== "VERIFIED") throw new ActionError(409, "Verify the patient's government ID and policy card first (stage 1).");
     if (hospitalStage(snapshot) !== "COMPLETE") throw new ActionError(409, "Verify the diagnosis report, clinical notes and itemized bill first (stage 2).");
 
     if (input.send) {
-      const files = context.files.filter((file) => file.verified &&
-        (file.stage === 2 || (file.stage === 1 && (file.kind !== "GOV_ID" || input.includeGovId))));
+      const uhid = mailSubject(context).uhid;
+      const chosen = input.extraFileIds as string[];
+      // Verified hospital documents and the policy card go, with the ID card unless it was left out.
+      // An ID card is recognised however it is labelled. Anything else from stage 1 has to be chosen.
+      const files = context.files.filter((file) => file.verified && (file.stage === 1 || file.stage === 2) && (isIdCard(file, uhid)
+        ? input.includeGovId
+        : file.stage === 2 || file.kind === "POLICY_CARD" || chosen.includes(file._id)));
       const mail = insurerSubmissionMail(mailSubject(context), {
         claimedAmount: input.claimedAmount,
         diagnosis: data.fields?.["2"]?.diagnosis || claim.encounter.diagnosis,
@@ -168,6 +216,8 @@ const handlers: Handlers = {
       context.data.insurer = { ...insurer, state: "QUERY", queryNote: input.reason, suggestion: undefined, history: history(insurer, "Insurer raised a query", input.reason) };
       return;
     }
+    // A new decision is told to the patient afresh.
+    delete context.data.notices;
     const claimed = insurer.claimedAmount;
     if (input.decision !== "REJECTED" && !input.approvedAmount) throw new ActionError(400, "Enter the approved amount.");
     if (input.decision !== "APPROVED" && !input.reason) throw new ActionError(400, "Enter the reason given by the insurer.");
@@ -185,6 +235,10 @@ const handlers: Handlers = {
       history: history(insurer, { APPROVED: "Approved", PARTIAL: "Partially approved", REJECTED: "Rejected" }[input.decision], input.reason),
     };
     delete context.data.denial;
+  },
+
+  async sendNotice(context, input) {
+    await emailPatient(context, input.kind as NoticeKind);
   },
 
   async dismissSuggestion(context) {
@@ -248,6 +302,7 @@ const handlers: Handlers = {
       await deliver(context, { to, recipientType: "PATIENT", stage: 5, ...mail });
     }
     data.denial = { notifiedAt: new Date().toISOString(), notifiedTo: to || undefined, method: input.send ? "EMAIL" : "MANUAL", payableAmount: input.payableAmount };
+    delete data.notices?.rejection;
   },
 
   async markCollected(context, input) {
@@ -301,7 +356,7 @@ export async function runAction(user: AuthenticatedUser, journeyId: string, name
   }
 
   // The journey stays locked while mail is sent, so a double click cannot send twice.
-  await transaction(async (client) => {
+  const notice = await transaction(async (client): Promise<NoticeKind | undefined> => {
     const journey = await findJourney(journeyId, user.hospitalId, { client, lock: true });
     if (!journey) throw new ActionError(404, "Journey not found");
     const claim = journey.claimId ? await findTenantClaim(journey.claimId, user.hospitalId, { client, lock: true }) ?? undefined : undefined;
@@ -309,7 +364,7 @@ export async function runAction(user: AuthenticatedUser, journeyId: string, name
     const files = await listFiles([journey._id], client);
     const data: JourneyData = structuredClone(journey.data);
     const closed = deriveJourney({ hasClaim: Boolean(claim), claimClosed: Boolean(claim?.isClosed), data, files }).closed;
-    if (closed && name !== "setPatientEmail") throw new ActionError(409, "This journey is complete.");
+    if (closed && name !== "setPatientEmail" && name !== "sendNotice") throw new ActionError(409, "This journey is complete.");
 
     const context: Context = { user, journey, data, claim, patient, files, client };
     await (handlers[name] as (context: Context, input: unknown) => Promise<void>)(context, parsed.data);
@@ -318,5 +373,29 @@ export async function runAction(user: AuthenticatedUser, journeyId: string, name
       stage: actionStages[name],
       ...("send" in (parsed.data as object) ? { emailed: (parsed.data as { send: boolean }).send } : {}),
     }, client);
+    return noticeDue(name, parsed.data as { decision?: string }, context.data);
   });
+  // Sent after the step is saved, so that a mail problem never loses a decision or a settlement.
+  if (notice) await sendAutomatically(user, journeyId, notice);
+}
+
+function noticeDue(name: ActionName, input: { decision?: string }, data: JourneyData): NoticeKind | undefined {
+  if (name === "decide") return input.decision === "APPROVED" ? "approval" : input.decision === "REJECTED" ? "rejection" : undefined;
+  return name === "markCollected" && data.collection?.outcome === "SETTLED_INSURANCE" ? "settlement" : undefined;
+}
+
+/** Tries the patient's email and, when it cannot be sent, records why so that it can be sent again. */
+async function sendAutomatically(user: AuthenticatedUser, journeyId: string, kind: NoticeKind): Promise<void> {
+  try {
+    await runAction(user, journeyId, "sendNotice", { kind });
+  } catch (error) {
+    const expected = error instanceof ActionError || error instanceof MailSendError;
+    if (!expected) console.error("A patient notice could not be sent", error instanceof Error ? error.message : error);
+    await transaction(async (client) => {
+      const journey = await findJourney(journeyId, user.hospitalId, { client, lock: true });
+      if (!journey || journey.data.notices?.[kind]?.status === "SENT") return;
+      const message = expected ? (error as Error).message : "The email could not be sent.";
+      await saveJourneyData(journey._id, { ...journey.data, notices: { ...journey.data.notices, [kind]: { status: "FAILED", at: new Date().toISOString(), message } } }, client);
+    }).catch((failure: unknown) => console.error("A failed patient notice could not be recorded", failure instanceof Error ? failure.message : failure));
+  }
 }

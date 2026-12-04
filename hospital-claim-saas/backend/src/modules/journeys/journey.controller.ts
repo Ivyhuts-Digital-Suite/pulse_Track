@@ -8,6 +8,8 @@ import {
   findJourney,
   findJourneyByClaim,
   insertFile,
+  listFiles,
+  listJourneys,
   markFileRemoved,
   saveJourneyData,
   touchJourney,
@@ -19,6 +21,7 @@ import { recordAuditEvent } from "../audit/audit.service";
 import { driveAccess } from "../drive/drive.access";
 import { discardFromDrive, storeInDrive } from "../drive/drive.storage";
 import { gmailAccess } from "../gmail/gmail.access";
+import { docxType } from "../gmail/gmail.matching";
 import { fetchPatientMail } from "../gmail/gmail.sync";
 import { MailSendError } from "../gmail/gmail.send";
 import { ActionError, isActionName, runAction } from "./journey.actions";
@@ -134,7 +137,11 @@ export async function fetchPersonalMail(req: Request, res: Response, next: NextF
   }
 }
 
-const fieldsSchema = z.object({ fields: z.record(z.string().trim().max(1000)) }).strict();
+const fieldsSchema = z.object({
+  fields: z.record(z.string().trim().max(1000)),
+  /** The details the operator changed. Left out, every difference from what is saved counts as a change. */
+  edited: z.array(z.string().max(40)).max(40).optional(),
+}).strict();
 
 export async function saveStageFields(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -150,12 +157,25 @@ export async function saveStageFields(req: Request, res: Response, next: NextFun
       res.status(403).json({ message: readOnlyMessage });
       return;
     }
-    const fields = Object.fromEntries(Object.entries(parsed.data.fields).filter(([, value]) => value !== ""));
+    const submitted = parsed.data.fields as Record<string, string>;
 
     await transaction(async (client) => {
       const current = (await findJourney(journey._id, journey.hospitalId, { client, lock: true }))!;
       const data = structuredClone(current.data);
+      const saved = data.fields?.[stage.data] ?? {};
+      const edited = new Set(parsed.data.edited ?? stageFieldKeys[stage.data].filter((key) => (submitted[key] ?? "") !== (saved[key] ?? "")));
+      const unconfirmed = new Set(data.autoFields?.[stage.data] ?? []);
+      const fields: Record<string, string> = {};
+      for (const key of stageFieldKeys[stage.data]) {
+        // A detail the operator did not touch keeps its saved value, which a document may have just filled.
+        const value = edited.has(key) ? submitted[key] ?? "" : saved[key] ?? "";
+        if (value) fields[key] = value;
+        // Saving confirms every detail the operator had in front of them.
+        if (edited.has(key) || (submitted[key] ?? "") === (saved[key] ?? "")) unconfirmed.delete(key);
+      }
       data.fields = { ...data.fields, [stage.data]: fields };
+      data.autoFields = { ...data.autoFields, [stage.data]: [...unconfirmed] };
+      data.manualFields = { ...data.manualFields, [stage.data]: [...new Set([...data.manualFields?.[stage.data] ?? [], ...edited])] };
       await saveJourneyData(current._id, data, client);
 
       // Saving is the operator's confirmation, so the claim picks up the verified policy and diagnosis.
@@ -171,6 +191,72 @@ export async function saveStageFields(req: Request, res: Response, next: NextFun
       await recordAuditEvent(req.user!, current.claimId ?? current._id, "STAGE_DETAILS_SAVED", { stage: stage.data }, client);
     });
     await respondWithDetail(req, res, journey._id);
+  } catch (error) {
+    next(error);
+  }
+}
+
+const autofillSchema = z.object({ fields: z.record(z.string().trim().max(1000)) }).strict();
+
+/**
+ * Fills a stage with details read from its documents. Only empty details, or ones filled this way
+ * and not yet confirmed, change. The claim itself picks them up when the operator saves the stage.
+ */
+export async function autofillStage(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const stage = stageSchema.safeParse(req.params.stage);
+    const parsed = autofillSchema.safeParse(req.body);
+    const journey = await journeyFor(req, res);
+    if (!journey) return;
+    if (!stage.success || !parsed.success || Object.keys(parsed.data.fields).some((key) => !stageFieldKeys[stage.data].includes(key))) {
+      res.status(400).json({ message: "Stage details are invalid" });
+      return;
+    }
+    if (!canEditStage(req.user!.role, stage.data)) {
+      res.status(403).json({ message: readOnlyMessage });
+      return;
+    }
+    await transaction(async (client) => {
+      const current = (await findJourney(journey._id, journey.hospitalId, { client, lock: true }))!;
+      const data = structuredClone(current.data);
+      const fields = { ...data.fields?.[stage.data] };
+      const manual = new Set(data.manualFields?.[stage.data] ?? []);
+      const unconfirmed = new Set(data.autoFields?.[stage.data] ?? []);
+      const filled: string[] = [];
+      for (const [key, value] of Object.entries(parsed.data.fields as Record<string, string>)) {
+        if (!value || manual.has(key) || fields[key] === value || (fields[key] && !unconfirmed.has(key))) continue;
+        fields[key] = value;
+        unconfirmed.add(key);
+        filled.push(key);
+      }
+      if (filled.length === 0) return;
+      data.fields = { ...data.fields, [stage.data]: fields };
+      data.autoFields = { ...data.autoFields, [stage.data]: [...unconfirmed] };
+      await saveJourneyData(current._id, data, client);
+      await recordAuditEvent(req.user!, current.claimId ?? current._id, "STAGE_DETAILS_AUTO_FILLED", { stage: stage.data, count: filled.length }, client);
+    });
+    await respondWithDetail(req, res, journey._id);
+  } catch (error) {
+    next(error);
+  }
+}
+
+const readableTypes = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp", "image/heic", "image/heif", docxType]);
+
+/** Stored documents nobody has read yet, among those this account may open and file. */
+export async function unreadDocuments(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const journeys = await listJourneys(req.user!.hospitalId);
+    const files = await listFiles(journeys.map((journey) => journey._id));
+    const mail = gmailAccess(req.user!).allowed;
+    const drive = driveAccess(req.user!).allowed;
+    const waiting = new Map<string, string[]>();
+    for (const file of files) {
+      if (!file.stored || file.rawText || !readableTypes.has(file.mimeType) || !canEditStage(req.user!.role, file.stage)) continue;
+      if ((file.source === "EMAIL" && !mail) || (file.driveFileId && !drive)) continue;
+      waiting.set(file.journeyId, [...waiting.get(file.journeyId) ?? [], file._id]);
+    }
+    res.json([...waiting].map(([journeyId, fileIds]) => ({ journeyId, fileIds })));
   } catch (error) {
     next(error);
   }

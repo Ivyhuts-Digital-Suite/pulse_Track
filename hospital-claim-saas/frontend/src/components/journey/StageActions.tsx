@@ -2,7 +2,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Mail, RefreshCw, Send } from "lucide-react";
 import { stageSettings } from "../../data/journeyStages";
-import { decisionLabels, fileKindLabels, type ClaimPrefill, type InsurerDecision, type JourneyDetail, type StageNumber } from "../../types/journey";
+import { decisionLabels, fileKindLabels, type ClaimPrefill, type InsurerDecision, type JourneyDetail, type NoticeKind, type StageNumber } from "../../types/journey";
 import { formatAmount, formatDateTime, inputClass, primaryClass, secondaryClass, toAmount } from "./ui";
 
 export interface ActionProps {
@@ -94,6 +94,27 @@ function PatientActions({ detail, disabled, canEdit, run, fetchPersonalMail }: A
   );
 }
 
+const noticeNames: Record<NoticeKind, string> = { approval: "Approval", settlement: "Settlement", rejection: "Rejection" };
+
+/** Whether the patient was emailed about an outcome, and a way to send again when it failed. */
+function Notice({ kind, detail, disabled, canEdit, run }: ActionProps & { kind: NoticeKind }) {
+  const notice = detail.data.notices?.[kind];
+  if (!notice) return null;
+  if (notice.status === "SENT") {
+    return (
+      <Box title={`${noticeNames[kind]} email sent to the patient`} tone="emerald">
+        <Facts items={[["Sent to", notice.to], ["Sent", formatDateTime(notice.at)]]} />
+      </Box>
+    );
+  }
+  return (
+    <Box title={`${noticeNames[kind]} email was not sent`} tone="rose">
+      <p role="alert" className="text-xs text-slate-700">{notice.message}</p>
+      {canEdit && <button type="button" disabled={disabled} onClick={() => void run("sendNotice", { kind }, "Email sent to the patient.")} className={primaryClass}><Send size={13} /> Send {noticeNames[kind]} Email</button>}
+    </Box>
+  );
+}
+
 function claimPrefill(detail: JourneyDetail, current: Record<string, string>): ClaimPrefill {
   const hospital = { ...detail.data.fields?.["2"], ...(current.diagnosis ? current : {}) };
   const amount = hospital.finalBillAmount ?? (detail.data.draft?.amount !== undefined ? String(detail.data.draft.amount) : undefined);
@@ -139,15 +160,22 @@ function HospitalActions({ detail, disabled, canEdit, run, onCreateClaim, curren
 function SubmitForm({ detail, disabled, run }: ActionProps) {
   const defaultAmount = detail.data.fields?.["2"]?.finalBillAmount ?? String(detail.claim?.encounter.estimatedAmount ?? "");
   const [to, setTo] = useState(detail.suggestedRecipients.insurer);
-  const [claimed, setClaimed] = useState(defaultAmount);
+  // Follows the hospital bill, which may still be being read, until the operator types an amount.
+  const [typed, setClaimed] = useState<string | null>(null);
+  const claimed = typed ?? defaultAmount;
   const [note, setNote] = useState("");
-  const [includeGovId, setIncludeGovId] = useState(false);
+  const [includeGovId, setIncludeGovId] = useState(true);
+  /** Other stage 1 documents the operator chose to send. */
+  const [extra, setExtra] = useState<string[]>([]);
   const missing = [
     detail.claimId ? "" : "Create the claim (stage 2).",
     detail.stages[0].state === "VERIFIED" ? "" : "Verify the government ID and policy card (stage 1).",
     detail.stages[1].state === "COMPLETE" ? "" : "Verify the diagnosis report, clinical notes and itemized bill (stage 2).",
   ].filter(Boolean);
   const amount = toAmount(claimed);
+  const papers = detail.files.filter((file) => file.stage === 1 || file.stage === 2);
+  const verified = papers.filter((file) => file.verified);
+  const always = (file: (typeof papers)[number]) => file.stage === 2 || file.kind === "POLICY_CARD";
 
   if (missing.length > 0) {
     return (
@@ -165,10 +193,24 @@ function SubmitForm({ detail, disabled, run }: ActionProps) {
         <input type="checkbox" checked={includeGovId} disabled={disabled} onChange={(event) => setIncludeGovId(event.target.checked)} className="mt-0.5 accent-teal-700" />
         <span>Also attach the government ID card<span className="block text-[11px] text-amber-700">The attached image shows the full ID number. The email text only ever shows the last four digits.</span></span>
       </label>
-      <p className="text-[11px] text-slate-500">Verified hospital documents and the verified policy card are attached.</p>
+      <fieldset className="space-y-1">
+        <legend className="mb-1 text-xs font-medium text-slate-700">Documents in this email</legend>
+        {verified.map((file) => {
+          const optional = !file.idCard && !always(file);
+          const included = file.idCard ? includeGovId : always(file) || extra.includes(file._id);
+          return (
+            <label key={file._id} className={`flex items-center gap-2 text-xs ${included ? "text-slate-700" : "text-slate-400"}`}>
+              <input type="checkbox" checked={included} disabled={disabled || !optional} onChange={(event) => setExtra((previous) => event.target.checked ? [...previous, file._id] : previous.filter((id) => id !== file._id))} className="accent-teal-700" />
+              <span className="break-all">{fileKindLabels[file.kind]} · {file.originalName}</span>
+              {file.idCard && <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">Government ID</span>}
+            </label>
+          );
+        })}
+        {papers.length > verified.length && <p className="text-[11px] text-slate-500">Documents that are not verified are not sent.</p>}
+      </fieldset>
       <SendButtons detail={detail} disabled={disabled || !amount} sendLabel="Submit Claim to Insurer" manualLabel="Mark as Submitted" onSend={(send) => {
         if (send && !confirmSend(to)) return;
-        void run("submitInsurer", { to: to.trim(), send, claimedAmount: amount, includeGovId, ...(note.trim() ? { note: note.trim() } : {}) }, send ? "Claim sent to the insurer." : "Claim marked as submitted.");
+        void run("submitInsurer", { to: to.trim(), send, claimedAmount: amount, includeGovId, extraFileIds: extra, ...(note.trim() ? { note: note.trim() } : {}) }, send ? "Claim sent to the insurer." : "Claim marked as submitted.");
       }} />
     </Box>
   );
@@ -183,6 +225,8 @@ function DecisionForm({ detail, disabled, run }: ActionProps) {
   const suggestion = insurer.suggestion;
   const needsAmount = decision === "APPROVED" || decision === "PARTIAL";
   const needsReason = decision !== "" && decision !== "APPROVED";
+  const emailsPatient = decision === "APPROVED" || decision === "REJECTED";
+  const noEmail = gmailBlocker(detail) ? "Gmail is not available to you" : detail.patientEmail ? "" : "no patient email is saved (add it on stage 1)";
 
   function submit(event: FormEvent): void {
     event.preventDefault();
@@ -222,7 +266,10 @@ function DecisionForm({ detail, disabled, run }: ActionProps) {
           {needsAmount && <Field label="Approved amount (INR)"><input required inputMode="decimal" value={approved} disabled={disabled} onChange={(event) => setApproved(event.target.value)} className={inputClass} /></Field>}
           {needsReason && <Field label={decision === "QUERY" ? "What is the insurer asking for?" : "Reason given"}><textarea required rows={3} maxLength={2000} value={reason} disabled={disabled} onChange={(event) => setReason(event.target.value)} className={inputClass} /></Field>}
           {decision !== "" && decision !== "QUERY" && <Field label="Insurer reference (optional)"><input value={reference} maxLength={120} disabled={disabled} onChange={(event) => setReference(event.target.value)} className={inputClass} /></Field>}
-          <button type="submit" disabled={disabled || !decision} className={primaryClass}>Confirm Decision</button>
+          {emailsPatient && (noEmail
+            ? <p className="text-[11px] text-amber-700">The patient will not be emailed: {noEmail}. The decision is still recorded.</p>
+            : <p className="text-[11px] text-slate-600">{decision === "APPROVED" ? "An approval email" : "A rejection notice asking the patient to pay the hospital bill"} goes to {detail.patientEmail} as soon as you confirm.</p>)}
+          <button type="submit" disabled={disabled || !decision} className={primaryClass}>{emailsPatient && !noEmail ? "Confirm & Email Patient" : "Confirm Decision"}</button>
         </Box>
       </form>
     </>
@@ -246,6 +293,7 @@ function QueryReplyForm({ detail, disabled, run }: ActionProps) {
             <label key={file._id} className="flex items-center gap-2 text-xs text-slate-700">
               <input type="checkbox" checked={selected.includes(file._id)} disabled={disabled} onChange={(event) => setSelected((previous) => event.target.checked ? [...previous, file._id] : previous.filter((id) => id !== file._id))} className="accent-teal-700" />
               <span className="break-all">{fileKindLabels[file.kind]} · {file.originalName}</span>
+              {file.idCard && <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">Government ID</span>}
             </label>
           ))}
         </fieldset>
@@ -277,6 +325,8 @@ function InsurerActions(props: ActionProps) {
           ]} />
         </Box>
       )}
+      <Notice {...props} kind="approval" />
+      <Notice {...props} kind="rejection" />
       {editable && state === "NOT_SUBMITTED" && <SubmitForm {...props} />}
       {editable && state === "QUERY" && <QueryReplyForm {...props} />}
       {editable && (state === "SUBMITTED" || state === "QUERY" || state === "REPLIED") && <DecisionForm key={insurer?.suggestion?.at ?? state} {...props} />}
@@ -355,8 +405,9 @@ function DenialActions(props: ActionProps) {
           ["Notified at", denial?.notifiedTo],
         ]} />
       </Box>
+      <Notice {...props} kind="rejection" />
       {canEdit && !detail.closed && (
-        <Box title="Notify the patient">
+        <Box title={denial?.notifiedAt ? "Send the notice again" : "Notify the patient"}>
           <Field label="Patient email"><input type="email" value={to} disabled={disabled} onChange={(event) => setTo(event.target.value)} className={inputClass} /></Field>
           <Field label="Amount payable by patient (INR)"><input inputMode="decimal" value={payable} disabled={disabled} onChange={(event) => setPayable(event.target.value)} className={inputClass} /></Field>
           <SendButtons detail={detail} disabled={disabled || toAmount(payable) === undefined} sendLabel="Notify Patient of Denial" manualLabel="Mark as Notified" onSend={(send) => {
@@ -369,7 +420,8 @@ function DenialActions(props: ActionProps) {
   );
 }
 
-function CollectActions({ detail, disabled, canEdit, run }: ActionProps) {
+function CollectActions(props: ActionProps) {
+  const { detail, disabled, canEdit, run } = props;
   const { insurer, payment, denial, collection } = detail.data;
   const state = insurer?.state ?? "NOT_SUBMITTED";
   const [patientAmount, setPatientAmount] = useState(String(detail.patientBalance ?? ""));
@@ -378,9 +430,12 @@ function CollectActions({ detail, disabled, canEdit, run }: ActionProps) {
 
   if (collection) {
     return (
-      <Box title={collection.outcome === "SETTLED_INSURANCE" ? "Settled via Insurance" : "Collected from Patient"} tone="emerald">
-        <Facts items={[["Insurer paid", formatAmount(collection.insuranceAmount)], ["UTR", collection.utr], ["Collected from patient", formatAmount(collection.patientAmount)], ["Receipt", collection.receiptNo], ["Completed", formatDateTime(collection.at)], ["Notes", collection.notes]]} />
-      </Box>
+      <>
+        <Box title={collection.outcome === "SETTLED_INSURANCE" ? "Settled via Insurance" : "Collected from Patient"} tone="emerald">
+          <Facts items={[["Insurer paid", formatAmount(collection.insuranceAmount)], ["UTR", collection.utr], ["Collected from patient", formatAmount(collection.patientAmount)], ["Receipt", collection.receiptNo], ["Completed", formatDateTime(collection.at)], ["Notes", collection.notes]]} />
+        </Box>
+        <Notice {...props} kind="settlement" />
+      </>
     );
   }
   if (detail.closed) return <Box title="Claim closed" tone="emerald"><p className="text-xs text-slate-700">This claim was closed in the earlier workflow.</p></Box>;
@@ -402,7 +457,8 @@ function CollectActions({ detail, disabled, canEdit, run }: ActionProps) {
       {canEdit && !waiting && (
         <form onSubmit={(event) => {
           event.preventDefault();
-          if (!window.confirm("Mark this claim as collected and close it?")) return;
+          const told = state === "APPROVED" && !gmailBlocker(detail) && detail.patientEmail ? ` A settlement email goes to ${detail.patientEmail}.` : "";
+          if (!window.confirm(`Mark this claim as collected and close it?${told}`)) return;
           void run("markCollected", {
             ...(toAmount(patientAmount) !== undefined ? { patientAmount: toAmount(patientAmount) } : {}),
             ...(receiptNo.trim() ? { receiptNo: receiptNo.trim() } : {}),

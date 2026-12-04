@@ -17,6 +17,20 @@ export async function openEpisodes(hospitalId: string, patientId: string): Promi
   return open;
 }
 
+/** What an operator needs to know before attaching documents to a registered patient. */
+export async function episodeSummary(hospitalId: string, patient: { _id: string; fullName: string }) {
+  const open = await openEpisodes(hospitalId, patient._id);
+  const active = currentEpisode(open);
+  return {
+    patientId: patient._id,
+    fullName: patient.fullName,
+    activeJourneyId: active?._id ?? null,
+    activeHasClaim: Boolean(active?.claimId),
+    // A journey still waiting for its claim is already a fresh episode.
+    canStartNew: !open.some((journey) => !journey.claimId),
+  };
+}
+
 /** Where new documents go: a journey still waiting for its claim, otherwise the active claim. */
 export function currentEpisode(open: JourneyRecord[]): JourneyRecord | null {
   return open.find((journey) => !journey.claimId) ?? open[0] ?? null;

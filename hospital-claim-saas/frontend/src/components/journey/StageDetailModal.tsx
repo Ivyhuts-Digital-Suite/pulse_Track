@@ -4,18 +4,17 @@ import { CheckCircle2, Eye, FileText, Mail, Upload, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { axiosClient } from "../../api/axiosClient";
 import { stageFields, stageSettings } from "../../data/journeyStages";
-import { allowedMimeTypes, maximumFileSize } from "../../data/documents";
+import { maximumFileSize } from "../../data/documents";
+import { acceptedFiles, formatList, needsFrame, previewBlob, supportedTypes, withType } from "../../lib/files";
+import { isIdName } from "../../lib/ocr/patientDetails";
 import { decisionOptions, type DetailField } from "../../data/stageFields";
-import { extractFromDocument } from "../../lib/ocr/documentText";
 import { compressImage } from "../../lib/ocr/imagePrep";
-import { extractStageFields } from "../../lib/ocr/stageExtractors";
 import { fileKindLabels, stageTitles, type ClaimPrefill, type FileKind, type JourneyDetail, type JourneyFile, type StageNumber, type SyncResult } from "../../types/journey";
+import { extractJourney, readDocument, type ExtractionReport } from "./autoExtract";
 import { EmailThread } from "./EmailThread";
 import { JourneyPath } from "./JourneyPath";
 import { StageActions } from "./StageActions";
 import { errorMessage, inputClass, pillClass, primaryClass, secondaryClass } from "./ui";
-
-const uploadTypes = allowedMimeTypes.filter((type) => type !== "image/gif");
 
 type Busy = "" | "uploading" | "reading" | "saving" | "working";
 
@@ -26,10 +25,11 @@ const progressLabels: Record<Exclude<Busy, "">, string> = {
   working: "Working…",
 };
 
-function DetailInput({ field, value, disabled, onChange }: { field: DetailField; value: string; disabled: boolean; onChange: (value: string) => void }) {
+function DetailInput({ field, value, auto, disabled, onChange }: { field: DetailField; value: string; auto: boolean; disabled: boolean; onChange: (value: string) => void }) {
   const shared = { value, disabled, className: inputClass };
   return (
-    <label className={`block text-xs font-medium text-slate-700 ${field.kind === "textarea" ? "sm:col-span-2" : ""}`}>
+    <div className={field.kind === "textarea" ? "sm:col-span-2" : ""}>
+    <label className="block text-xs font-medium text-slate-700">
       <span className="mb-1 block">{field.label}</span>
       {field.kind === "decision" ? (
         <select {...shared} onChange={(event) => onChange(event.target.value)}>
@@ -42,7 +42,24 @@ function DetailInput({ field, value, disabled, onChange }: { field: DetailField;
         <input {...shared} type={field.kind === "date" ? "date" : "text"} inputMode={field.kind === "amount" ? "decimal" : undefined} maxLength={200} onChange={(event) => onChange(event.target.value)} />
       )}
     </label>
+    {auto && <p className="mt-0.5 text-[11px] text-sky-700">Filled from the documents · check, then save</p>}
+    </div>
   );
+}
+
+/** The likely type of a document, from its name. */
+function kindFromName(fileName: string, stage: StageNumber): FileKind {
+  const name = fileName.replace(/[_.-]+/g, " ");
+  const rules: Array<[FileKind, boolean]> = [
+    ["POLICY_CARD", /polic|insur|health ?card|e-?card|tpa/i.test(name)],
+    ["GOV_ID", isIdName(fileName)],
+    ["ITEMIZED_BILL", /bill|invoice|itemi[sz]ed|estimate/i.test(name)],
+    ["CLINICAL_NOTES", /clinical|\bnotes?\b|discharge|summary|prescription|history/i.test(name)],
+    ["DIAGNOSIS_REPORT", /diagnos|report|\blab\b|scan|x-?ray|mri|patholog|radiolog/i.test(name)],
+  ];
+  const { kinds } = stageSettings[stage];
+  const matched = rules.find(([candidate, fits]) => fits && kinds.includes(candidate));
+  return matched?.[0] ?? (stage === 3 ? "INSURER_LETTER" : "OTHER");
 }
 
 function nextKind(detail: JourneyDetail, stage: StageNumber): FileKind {
@@ -66,7 +83,7 @@ export function StageDetailModal({
   const [selectedId, setSelectedId] = useState("");
   const [edited, setEdited] = useState<Record<string, string> | null>(null);
   const [uploadKind, setUploadKind] = useState<FileKind | "">("");
-  const [preview, setPreview] = useState<{ id: string; url: string } | null>(null);
+  const [preview, setPreview] = useState<{ id: string; url: string; type: string } | null>(null);
   const [busy, setBusy] = useState<Busy>("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -81,64 +98,25 @@ export function StageDetailModal({
     return data;
   }, [base]);
 
-  const stageRef = useRef(stage);
-  stageRef.current = stage;
-  const editedRef = useRef(edited);
-  editedRef.current = edited;
-  const autoFilled = useRef(false);
+  /** Documents still being read in the background. */
+  const [readingCount, setReadingCount] = useState(0);
 
-  /**
-   * Reads the stage 1 documents once when the pop-up opens and fills the details that are still empty.
-   * Saved values and anything typed are never replaced; the operator checks the result and saves.
-   */
-  const autoFillStageOne = useCallback(async (loaded: JourneyDetail): Promise<void> => {
-    const { group, fieldKeys } = stageSettings[1];
-    const documents = loaded.files
-      .filter((file) => file.stage === 1 && file.stored && !file.hidden)
-      // Policy details are taken from the policy card first.
-      .sort((a, b) => Number(b.kind === "POLICY_CARD") - Number(a.kind === "POLICY_CARD"));
-    const found: Record<string, string> = {};
-    let latest = loaded;
-    for (const file of documents) {
-      let fieldsFound: Record<string, string>;
-      if (file.rawText) {
-        fieldsFound = extractStageFields(group, file.rawText);
-      } else {
-        try {
-          const { data } = await axiosClient.get<Blob>(`${base}/files/${file._id}`, { responseType: "blob" });
-          const result = await extractFromDocument(data.type === file.mimeType ? data : new Blob([data], { type: file.mimeType }), group);
-          fieldsFound = result.fields;
-          const kept = Object.fromEntries(Object.entries(result.fields).filter(([key, value]) => value && fieldKeys.includes(key)));
-          // Kept with the file, so the document is not read again next time.
-          latest = (await axiosClient.patch<JourneyDetail>(`${base}/files/${file._id}`, { fields: kept, rawText: result.rawText.slice(0, 30000) })).data;
-        } catch {
-          continue;
-        }
-      }
-      for (const [key, value] of Object.entries(fieldsFound)) if (value && fieldKeys.includes(key) && !found[key]) found[key] = value;
-    }
-    if (!found.patientName && latest.patientName && latest.patientName !== "Unknown patient") found.patientName = latest.patientName;
-    if (latest !== loaded) setDetail(latest);
-    if (stageRef.current !== 1) return;
-    const saved = latest.data.fields?.["1"] ?? {};
-    const start = editedRef.current ?? saved;
-    const additions = Object.fromEntries(Object.entries(found).filter(([key]) => !start[key]));
-    const filled = Object.keys(additions).length;
-    // Applied to the latest typing, which may have changed while the documents were read.
-    if (filled) {
-      setEdited((previous) => {
-        const current = previous ?? saved;
-        return { ...current, ...Object.fromEntries(Object.entries(additions).filter(([key]) => !current[key])) };
-      });
-    }
-    if (filled) setNotice(`Filled ${filled} detail${filled === 1 ? "" : "s"} from the documents and the patient's profile. Check them, then save.`);
-  }, [base]);
-
+  // Anything not yet read is read as soon as the journey is opened, and what it says is filled in.
   useEffect(() => {
-    if (!detail || stage !== 1 || autoFilled.current || !detail.editableStages.includes(1)) return;
-    autoFilled.current = true;
-    void autoFillStageOne(detail).catch(() => undefined);
-  }, [autoFillStageOne, detail, stage]);
+    const onExtraction = (event: Event) => {
+      const found = (event as CustomEvent<ExtractionReport>).detail;
+      if (found.journeyId !== journeyId) return;
+      setReadingCount(found.reading);
+      if (found.reading) return;
+      void refresh().catch(() => undefined);
+      if (found.failed.length) setError(`Could not read ${found.failed.join(", ")}. Use Extract details to try again.`);
+      if (found.returned?.length) setError(`An email was moved back to Overview for review. ${found.returned.join(" ")}`);
+      if (found.filled) setNotice(`Filled ${found.filled} detail${found.filled === 1 ? "" : "s"} from the documents. Check them against the documents.`);
+    };
+    window.addEventListener("journey-extraction", onExtraction);
+    void extractJourney(journeyId, { retry: true }).catch(() => undefined);
+    return () => window.removeEventListener("journey-extraction", onExtraction);
+  }, [journeyId, refresh]);
 
   useEffect(() => {
     refresh().catch((failure: unknown) => setError(errorMessage(failure, "Unable to load this journey.")));
@@ -158,10 +136,11 @@ export function StageDetailModal({
     let url = "";
     let cancelled = false;
     axiosClient.get<Blob>(`${base}/files/${previewable._id}?inline=true`, { responseType: "blob" })
-      .then(({ data }) => {
+      .then(async ({ data }) => {
+        const view = await previewBlob(data, previewable.mimeType);
         if (cancelled) return;
-        url = URL.createObjectURL(data);
-        setPreview({ id: previewable._id, url });
+        url = URL.createObjectURL(view);
+        setPreview({ id: previewable._id, url, type: view.type });
       })
       .catch(() => !cancelled && setError("The document preview could not be loaded."));
     return () => {
@@ -172,12 +151,13 @@ export function StageDetailModal({
   }, [base, previewable?._id]);
 
   const saved = detail?.data.fields?.[stage] ?? {};
-  const fields = edited ?? saved;
+  const fields: Record<string, string> = { ...saved, ...edited };
   const dirty = edited !== null;
+  const unconfirmed = (detail?.data.autoFields?.[stage] ?? []).filter((key) => edited?.[key] === undefined);
   const working = busy !== "";
   const canEdit = detail?.editableStages.includes(stage) === true;
   const previewUrl = preview && preview.id === current?._id ? preview.url : "";
-  const isPdf = current?.mimeType === "application/pdf";
+  const isPdf = needsFrame(preview?.type ?? current?.mimeType ?? "");
   const kind = uploadKind || (detail ? nextKind(detail, stage) : stageSettings[stage].kinds[0]);
 
   const confirmDiscard = useCallback(() => !dirty || window.confirm("Discard the unsaved details on this stage?"), [dirty]);
@@ -247,51 +227,56 @@ export function StageDetailModal({
     }
   }
 
-  /** Reads a document in the browser, keeps its text with the file and suggests the stage details. */
-  async function readDocument(file: JourneyFile, content: Blob, replaceExisting: boolean, base_: Record<string, string>): Promise<void> {
+  /** Reads a document, then fills the stages from all of them. Says so when it found nothing new. */
+  async function extract(file: JourneyFile, content?: Blob): Promise<void> {
     setBusy("reading");
     try {
-      const { group, fieldKeys } = stageSettings[stage];
-      const result = await extractFromDocument(content, group);
-      const found = Object.fromEntries(Object.entries(result.fields).filter(([key, value]) => value && fieldKeys.includes(key)));
-      const { data } = await axiosClient.patch<JourneyDetail>(`${base}/files/${file._id}`, { fields: found, rawText: result.rawText.slice(0, 30000) });
-      setDetail(data);
-      const filled = Object.fromEntries(Object.entries(found).filter(([key]) => replaceExisting || !base_[key]));
-      if (Object.keys(filled).length > 0) {
-        setEdited({ ...base_, ...filled });
-        setNotice(`Extracted ${Object.keys(filled).length} detail${Object.keys(filled).length === 1 ? "" : "s"}. Check them against the document, then save.`);
-      } else {
-        setNotice("No new details could be read automatically. Enter them from the document, then save.");
-      }
+      await readDocument(journeyId, file, content);
+      const result = await extractJourney(journeyId, { first: file._id });
+      await refresh();
+      if (!result.filled) setNotice("No new details were found. Anything you entered yourself is left as it is.");
     } catch {
-      setNotice("The document was kept, but automatic reading failed. Enter the details manually, then save.");
+      setNotice("The document was kept, but automatic reading failed. Use Extract details to try again, or enter the details.");
     }
   }
 
-  async function upload(selected: File): Promise<void> {
+  async function upload(selection: File[]): Promise<void> {
+    const chosen = selection.map(withType);
     const replacing = replacingRef.current;
     replacingRef.current = null;
     setError("");
     setNotice("");
-    if (!uploadTypes.includes(selected.type)) return setError("Upload a JPG, PNG, WEBP or PDF file.");
-    if (selected.type === "application/pdf" && selected.size > maximumFileSize) return setError("PDF files must be 4 MB or smaller.");
+    if (chosen.some((item) => !supportedTypes.includes(item.type))) return setError(`Upload ${formatList} files.`);
+    if (chosen.some((item) => !item.type.startsWith("image/") && item.size > maximumFileSize)) return setError("PDF and Word files must be 4 MB or smaller.");
     setBusy("uploading");
     try {
-      const file = selected.type.startsWith("image/") ? await compressImage(selected, maximumFileSize) : selected;
-      const form = new FormData();
-      form.append("stage", String(stage));
-      form.append("kind", replacing?.kind ?? kind);
-      if (replacing) form.append("replaces", replacing._id);
-      form.append("file", file);
-      const { data } = await axiosClient.post<JourneyFile>(`${base}/files`, form, { headers: { "Content-Type": "multipart/form-data" } });
+      const added: Array<{ file: JourneyFile; original: File }> = [];
+      for (const selected of replacing ? chosen.slice(0, 1) : chosen) {
+        const file = selected.type.startsWith("image/") ? await compressImage(selected, maximumFileSize) : selected;
+        const form = new FormData();
+        form.append("stage", String(stage));
+        // Several files at once are sorted by their names; one on its own takes the chosen type.
+        form.append("kind", replacing?.kind ?? (chosen.length > 1 ? kindFromName(selected.name, stage) : kind));
+        if (replacing) form.append("replaces", replacing._id);
+        form.append("file", file);
+        const { data } = await axiosClient.post<JourneyFile>(`${base}/files`, form, { headers: { "Content-Type": "multipart/form-data" } });
+        added.push({ file: data, original: selected });
+      }
+      // Started before anything is announced, so that the originals are read: they are sharper than the stored copies.
+      const readings = added.map(({ file, original }) => readDocument(journeyId, file, original).catch(() => undefined));
       await refresh();
-      setSelectedId(data._id);
+      setSelectedId(added[added.length - 1].file._id);
       setUploadKind("");
       window.dispatchEvent(new CustomEvent("claims-updated"));
-      // The original is read, since it is sharper than a compressed copy.
-      await readDocument(data, selected, false, fields);
+      setBusy("reading");
+      await Promise.all(readings);
+      const result = await extractJourney(journeyId, { retry: true });
+      await refresh();
+      // Another reading may have filled the details first, and then its message stays.
+      if (!result.filled && !result.failed.length) setNotice((current) => current || "Saved. No new details were read from the upload.");
     } catch (failure) {
-      setError(errorMessage(failure, "Upload failed. Check the file and try again."));
+      setError(errorMessage(failure, "Upload failed. Check the files and try again."));
+      await refresh().catch(() => undefined);
     } finally {
       setBusy("");
     }
@@ -301,12 +286,8 @@ export function StageDetailModal({
     if (!previewable) return;
     setError("");
     setNotice("");
-    setBusy("reading");
     try {
-      const { data } = await axiosClient.get<Blob>(`${base}/files/${previewable._id}`, { responseType: "blob" });
-      await readDocument(previewable, data.type === previewable.mimeType ? data : new Blob([data], { type: previewable.mimeType }), true, fields);
-    } catch (failure) {
-      setError(errorMessage(failure, "The document could not be opened."));
+      await extract(previewable);
     } finally {
       setBusy("");
     }
@@ -314,7 +295,7 @@ export function StageDetailModal({
 
   async function save(event: FormEvent): Promise<void> {
     event.preventDefault();
-    if (await change(() => axiosClient.put<JourneyDetail>(`${base}/stages/${stage}/fields`, { fields }), "Saved. This stage has been updated.", "The details could not be saved.", "saving")) {
+    if (await change(() => axiosClient.put<JourneyDetail>(`${base}/stages/${stage}/fields`, { fields, edited: Object.keys(edited ?? {}) }), "Saved. This stage has been updated.", "The details could not be saved.", "saving")) {
       setEdited(null);
     }
   }
@@ -334,15 +315,15 @@ export function StageDetailModal({
   }
 
   function handleFile(event: ChangeEvent<HTMLInputElement>): void {
-    const file = event.target.files?.[0];
-    if (file) void upload(file);
+    const chosen = [...event.target.files ?? []];
+    if (chosen.length) void upload(chosen);
   }
 
   function handleDrop(event: DragEvent): void {
     event.preventDefault();
-    const file = event.dataTransfer.files?.[0];
+    const dropped = [...event.dataTransfer.files ?? []];
     replacingRef.current = null;
-    if (file && canEdit && !working) void upload(file);
+    if (dropped.length && canEdit && !working) void upload(dropped);
   }
 
   const view = detail?.stages[stage - 1];
@@ -366,7 +347,7 @@ export function StageDetailModal({
           </div>
           {detail && <JourneyPath stages={detail.stages} currentStage={stage} closed={false} onSelect={chooseStage} />}
         </div>
-        <input ref={fileInputRef} type="file" accept={uploadTypes.join(",")} onChange={handleFile} className="sr-only" tabIndex={-1} aria-hidden="true" />
+        <input ref={fileInputRef} type="file" multiple accept={acceptedFiles} onChange={handleFile} className="sr-only" tabIndex={-1} aria-hidden="true" />
 
         {!detail ? (
           <p className={`p-8 text-center text-sm ${error ? "text-rose-700" : "text-slate-500"}`}>{error || "Loading stage…"}</p>
@@ -434,7 +415,7 @@ export function StageDetailModal({
               {canEdit ? (
                 <div className="rounded-xl border-2 border-dashed border-teal-600/30 bg-slate-50/80 p-4 text-center">
                   <p className="text-xs font-semibold text-slate-800">{current ? "Add another document" : "No email or document received for this stage yet"}</p>
-                  <p className="mt-1 text-[11px] text-slate-500">Drop a file here or browse. JPG, PNG, WEBP or PDF; photos over 4 MB are compressed.</p>
+                  <p className="mt-1 text-[11px] text-slate-500">Drop files here or browse: {formatList}. Photos over 4 MB are compressed. Details are read automatically.</p>
                   <select aria-label="Document type to upload" value={kind} disabled={working} onChange={(event) => setUploadKind(event.target.value as FileKind)} className={`${inputClass} mt-3`}>
                     {stageSettings[stage].kinds.map((option) => <option key={option} value={option}>{fileKindLabels[option]}</option>)}
                   </select>
@@ -447,6 +428,7 @@ export function StageDetailModal({
 
             <div className="space-y-3 md:col-span-7">
               {working && <p role="status" className="inline-flex items-center gap-2 rounded-full bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-800"><span className="h-3 w-3 animate-spin rounded-full border-2 border-teal-600 border-t-transparent" />{progressLabels[busy as Exclude<Busy, "">]}</p>}
+              {!working && readingCount > 0 && <p role="status" className="inline-flex items-center gap-2 rounded-full bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-800"><span className="h-3 w-3 animate-spin rounded-full border-2 border-teal-600 border-t-transparent" />Reading {readingCount} document{readingCount === 1 ? "" : "s"}…</p>}
               {!working && notice && <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">{notice}</p>}
               {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</p>}
               {!canEdit && <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">View only for your role.</p>}
@@ -472,7 +454,7 @@ export function StageDetailModal({
                 {stage > 2 && <p className="text-[11px] text-slate-500">Reference details read from the documents. Saving them does not change the claim status; use the action above for that.</p>}
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   {stageFields(stage).map((field) => (
-                    <DetailInput key={field.key} field={field} value={fields[field.key] ?? ""} disabled={!canEdit || working} onChange={(value) => { setEdited({ ...fields, [field.key]: value }); setNotice(""); }} />
+                    <DetailInput key={field.key} field={field} value={fields[field.key] ?? ""} auto={unconfirmed.includes(field.key)} disabled={!canEdit || working} onChange={(value) => { setEdited((previous) => ({ ...previous, [field.key]: value })); setNotice(""); }} />
                   ))}
                 </div>
                 {current && (
@@ -484,7 +466,7 @@ export function StageDetailModal({
                 {canEdit && (
                   <div className="flex justify-end gap-2">
                     {dirty && <button type="button" disabled={working} onClick={() => setEdited(null)} className={secondaryClass}>Discard</button>}
-                    <button type="submit" disabled={working || !dirty} className={primaryClass}>Save & Update Stage</button>
+                    <button type="submit" disabled={working || (!dirty && unconfirmed.length === 0)} className={primaryClass}>Save & Update Stage</button>
                   </div>
                 )}
               </form>

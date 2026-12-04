@@ -7,6 +7,7 @@ import type { ClaimPrefill, JourneySummary, StageNumber } from "../../types/jour
 import { JourneyPath } from "../journey/JourneyPath";
 import { MailPanel } from "../journey/MailPanel";
 import { StageDetailModal } from "../journey/StageDetailModal";
+import { UnreadWarnings } from "../journey/UnreadWarnings";
 import { useJourneys } from "../journey/useJourneys";
 
 const departmentLabels: Record<UserRole, string> = {
@@ -88,6 +89,7 @@ export function PatientClaimJourney({ onStartClaim }: { onStartClaim?: (patientR
       </div>
 
       <MailPanel journeys={journeys} />
+      <UnreadWarnings journeys={journeys} />
 
       <div className="mb-4">
         <div className="mb-2 flex items-center justify-between">

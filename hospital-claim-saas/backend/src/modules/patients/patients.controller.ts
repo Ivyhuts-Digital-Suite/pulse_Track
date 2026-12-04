@@ -4,7 +4,7 @@ import type { AuthenticatedUser } from "../../middleware/auth.middleware";
 import { listContacts } from "../../repositories/email.repository";
 import { findOpenPatientJourney, insertJourney } from "../../repositories/journey.repository";
 import { findPatientByUhid, insertPatient, listTenantPatients, patientUhidExists } from "../../repositories/patient.repository";
-import { currentEpisode, openEpisodes } from "../journeys/journey.episodes";
+import { episodeSummary } from "../journeys/journey.episodes";
 import { gmailAccess } from "../gmail/gmail.access";
 import { runAction } from "../journeys/journey.actions";
 import { suggestedContact } from "../journeys/journey.service";
@@ -29,14 +29,20 @@ export const patientSchema = z.object({
 
 type HospitalRequest = "SENT" | "SKIPPED" | "FAILED";
 
-/** Asks the hospital for its documents as soon as a patient is registered. Never fails the registration. */
-async function requestHospitalDocuments(user: AuthenticatedUser, patientId: string): Promise<HospitalRequest> {
+/** Whether to ask the hospital for its documents on registering, as confirmed by the operator. */
+export const hospitalChoice = {
+  requestHospital: z.boolean().optional(),
+  hospitalEmail: z.string().trim().toLowerCase().email().max(254).optional(),
+};
+
+/** Asks the hospital for its documents. Never fails the registration. */
+async function requestHospitalDocuments(user: AuthenticatedUser, patientId: string, chosen?: string): Promise<HospitalRequest> {
   try {
     const journey = await insertJourney({ hospitalId: user.hospitalId, patientId })
       ?? await findOpenPatientJourney(patientId, user.hospitalId);
     const access = gmailAccess(user);
     if (!journey || !access.configured || !access.allowed) return "SKIPPED";
-    const to = suggestedContact(await listContacts(user.hospitalId), "HOSPITAL", []);
+    const to = chosen || suggestedContact(await listContacts(user.hospitalId), "HOSPITAL", []);
     if (!to) return "SKIPPED";
     await runAction(user, journey._id, "requestHospital", { to, send: true });
     return "SENT";
@@ -57,7 +63,7 @@ export async function listPatients(req: Request, res: Response, next: NextFuncti
 type NewPatient = z.infer<typeof patientSchema> & { uhid: string };
 
 /** Creates the patient and their journey. Returns null when the ID number is already registered. */
-export async function registerPatient(user: AuthenticatedUser, data: NewPatient, options: { requestHospital: boolean }) {
+export async function registerPatient(user: AuthenticatedUser, data: NewPatient, options: { requestHospital: boolean; hospitalEmail?: string }) {
   if (await patientUhidExists(user.hospitalId, data.uhid)) return null;
   let patient;
   try {
@@ -77,7 +83,7 @@ export async function registerPatient(user: AuthenticatedUser, data: NewPatient,
     if ((error as { code?: string }).code === "23505") return null;
     throw error;
   }
-  const hospitalRequest: HospitalRequest = options.requestHospital ? await requestHospitalDocuments(user, patient._id) : "SKIPPED";
+  const hospitalRequest: HospitalRequest = options.requestHospital ? await requestHospitalDocuments(user, patient._id, options.hospitalEmail) : "SKIPPED";
   const journey = await insertJourney({ hospitalId: user.hospitalId, patientId: patient._id })
     ?? await findOpenPatientJourney(patient._id, user.hospitalId);
   return { patient, journey, hospitalRequest };
@@ -96,17 +102,7 @@ export async function matchPatient(req: Request, res: Response, next: NextFuncti
       res.json({ found: false });
       return;
     }
-    const open = await openEpisodes(req.user!.hospitalId, patient._id);
-    const active = currentEpisode(open);
-    res.json({
-      found: true,
-      patientId: patient._id,
-      fullName: patient.fullName,
-      activeJourneyId: active?._id ?? null,
-      activeHasClaim: Boolean(active?.claimId),
-      // A journey still waiting for its claim is already a fresh episode.
-      canStartNew: !open.some((journey) => !journey.claimId),
-    });
+    res.json({ found: true, ...await episodeSummary(req.user!.hospitalId, patient) });
   } catch (error) {
     next(error);
   }
@@ -114,7 +110,7 @@ export async function matchPatient(req: Request, res: Response, next: NextFuncti
 
 export async function createPatient(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const parsed = patientSchema.safeParse(req.body);
+    const parsed = patientSchema.extend(hospitalChoice).strict().safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ message: "Patient details are invalid", errors: parsed.error.flatten() });
       return;
@@ -124,7 +120,8 @@ export async function createPatient(req: Request, res: Response, next: NextFunct
       res.status(400).json({ message: "A valid 12-digit Aadhaar number is required as the Patient UHID." });
       return;
     }
-    const created = await registerPatient(req.user!, { ...parsed.data, uhid }, { requestHospital: true });
+    const { requestHospital, hospitalEmail, ...details } = parsed.data;
+    const created = await registerPatient(req.user!, { ...details, uhid }, { requestHospital: requestHospital === true, hospitalEmail });
     if (!created) {
       res.status(409).json({ message: "A patient with this Aadhaar UHID is already registered." });
       return;

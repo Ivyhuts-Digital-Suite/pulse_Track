@@ -58,8 +58,23 @@ export interface InsurerProgress {
   history?: Array<{ at: string; event: string; note?: string }>;
 }
 
+export type NoticeKind = "approval" | "settlement" | "rejection";
+
+/** What became of an email that goes to the patient by itself. */
+export interface PatientNotice {
+  status: "SENT" | "FAILED";
+  at: string;
+  to?: string;
+  message?: string;
+}
+
 export interface JourneyData {
   patientEmail?: string;
+  /** Per stage, the details filled in from documents that nobody has confirmed yet. */
+  autoFields?: Record<string, string[]>;
+  /** Per stage, the details an operator typed, changed or cleared. Documents never replace these. */
+  manualFields?: Record<string, string[]>;
+  notices?: Partial<Record<NoticeKind, PatientNotice>>;
   /** Structured details saved for each stage, keyed by stage number. */
   fields?: Record<string, Record<string, string>>;
   hospital?: { requestedAt?: string; requestedTo?: string; method?: SendMethod };

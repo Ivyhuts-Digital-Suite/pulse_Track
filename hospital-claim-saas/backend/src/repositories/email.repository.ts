@@ -29,6 +29,13 @@ export interface EmailRecord {
   suggestion?: InsurerDecision;
   attachments: EmailAttachment[];
   sentAt: Date;
+  /** On waiting messages: someone is registering or filing it right now. */
+  registering?: boolean;
+  /** On waiting messages: why it was not filed by itself. */
+  holdReason?: string;
+  /** Filed only because the sender had a single active patient; its documents have not been checked yet. */
+  provisional?: boolean;
+  matchBasis?: "ONLY_ACTIVE";
 }
 
 export interface EmailContact {
@@ -40,19 +47,46 @@ export interface EmailContact {
 
 const columns = `id AS "_id", hospital_id AS "hospitalId", gmail_id AS "gmailId", thread_id AS "threadId",
   rfc_message_id AS "rfcMessageId", direction, sender_type AS "senderType", journey_id AS "journeyId", stage,
-  from_address AS "fromAddress", to_address AS "toAddress", subject, body, suggestion, attachments, sent_at AS "sentAt"`;
+  from_address AS "fromAddress", to_address AS "toAddress", subject, body, suggestion, attachments, sent_at AS "sentAt",
+  hold_reason AS "holdReason", COALESCE(match_basis = 'ONLY_ACTIVE', false) AS provisional`;
+
+// A claim left behind by a request that died lapses, so the message can be worked on again.
+const claimed = "COALESCE(claimed_at > now() - interval '3 minutes', false)";
+
+/** Marks a waiting message as being worked on. False when it is not waiting or already marked. */
+export async function claimEmail(id: string, hospitalId: string): Promise<boolean> {
+  const rows = await query(
+    `UPDATE email_messages SET claimed_at = now()
+     WHERE id = $1 AND hospital_id = $2 AND journey_id IS NULL AND NOT dismissed AND NOT ${claimed} RETURNING id`,
+    [id, hospitalId],
+  );
+  return rows.length > 0;
+}
+
+export async function releaseEmail(id: string): Promise<void> {
+  await query("UPDATE email_messages SET claimed_at = NULL WHERE id = $1", [id]);
+}
+
+export async function emailState(id: string, hospitalId: string): Promise<{ filed: boolean; dismissed: boolean } | null> {
+  const [row] = await query<{ filed: boolean; dismissed: boolean }>(
+    "SELECT journey_id IS NOT NULL AS filed, dismissed FROM email_messages WHERE id = $1 AND hospital_id = $2",
+    [id, hospitalId],
+  );
+  return row ?? null;
+}
 
 /** Returns null when the message has already been stored. */
-export async function insertEmail(email: Omit<EmailRecord, "_id">, client?: Queryable): Promise<EmailRecord | null> {
+export async function insertEmail(email: Omit<EmailRecord, "_id" | "provisional">, client?: Queryable): Promise<EmailRecord | null> {
   const [row] = await query<EmailRecord>(
     `INSERT INTO email_messages (id, hospital_id, gmail_id, thread_id, rfc_message_id, direction, sender_type, journey_id,
-       stage, from_address, to_address, subject, body, suggestion, attachments, sent_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+       stage, from_address, to_address, subject, body, suggestion, attachments, sent_at, hold_reason, match_basis)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
      ON CONFLICT (hospital_id, gmail_id) DO NOTHING RETURNING ${columns}`,
     [
       newId(), email.hospitalId, email.gmailId, email.threadId, email.rfcMessageId ?? null, email.direction,
       email.senderType, email.journeyId ?? null, email.stage ?? null, email.fromAddress, email.toAddress,
       email.subject, email.body, email.suggestion ?? null, JSON.stringify(email.attachments), email.sentAt,
+      email.journeyId ? null : email.holdReason ?? null, email.journeyId ? email.matchBasis ?? null : null,
     ],
     client,
   );
@@ -78,7 +112,7 @@ export async function findEmail(id: string, hospitalId: string, client?: Queryab
 
 export async function listUnmatchedEmails(hospitalId: string): Promise<EmailRecord[]> {
   const rows = await query<EmailRecord>(
-    `SELECT ${columns} FROM email_messages
+    `SELECT ${columns}, ${claimed} AS registering FROM email_messages
      WHERE hospital_id = $1 AND journey_id IS NULL AND NOT dismissed ORDER BY sent_at DESC LIMIT 100`,
     [hospitalId],
   );
@@ -90,19 +124,46 @@ export async function assignEmail(
   journeyId: string,
   stage: StageNumber,
   sender: { senderType: SenderType; suggestion?: InsurerDecision },
+  /** What became of each attachment, including why any was not copied. */
+  attachments: EmailAttachment[],
   client: Queryable,
+  matchBasis?: "ONLY_ACTIVE",
 ): Promise<void> {
   await query(
-    "UPDATE email_messages SET journey_id = $2, stage = $3, sender_type = $4, suggestion = $5 WHERE id = $1",
-    [id, journeyId, stage, sender.senderType, sender.suggestion ?? null],
+    `UPDATE email_messages SET journey_id = $2, stage = $3, sender_type = $4, suggestion = $5, attachments = $6,
+       hold_reason = NULL, match_basis = $7 WHERE id = $1`,
+    [id, journeyId, stage, sender.senderType, sender.suggestion ?? null, JSON.stringify(attachments), matchBasis ?? null],
     client,
+  );
+}
+
+export async function setHoldReason(id: string, reason: string | null): Promise<void> {
+  await query("UPDATE email_messages SET hold_reason = $2 WHERE id = $1 AND journey_id IS NULL", [id, reason]);
+}
+
+/** The documents of a provisionally filed message were checked and belong where they are. */
+export async function confirmFiling(id: string): Promise<void> {
+  await query("UPDATE email_messages SET match_basis = NULL WHERE id = $1", [id]);
+}
+
+/** Takes a filed message and its documents back off the journey, to wait for a person. */
+export async function unfileEmail(id: string, reason: string, client: Queryable): Promise<void> {
+  await query("UPDATE journey_files SET removed_at = now(), verified = false WHERE email_message_id = $1 AND removed_at IS NULL", [id], client);
+  await query("UPDATE email_messages SET journey_id = NULL, stage = NULL, match_basis = NULL, hold_reason = $2 WHERE id = $1", [id, reason], client);
+}
+
+/** Keeps text already read from an attachment with the document it became. */
+export async function setAttachmentText(emailId: string, name: string, text: string): Promise<void> {
+  await query(
+    "UPDATE journey_files SET raw_text = $3 WHERE email_message_id = $1 AND original_name = $2 AND removed_at IS NULL AND raw_text = ''",
+    [emailId, name, text.slice(0, 30000)],
   );
 }
 
 /** Changes whenever mail is stored, filed or dismissed, so that open screens know to reload. */
 export async function mailRevision(hospitalId: string): Promise<string> {
   const [row] = await query<{ revision: string }>(
-    `SELECT concat_ws(':', count(*), count(journey_id), count(*) FILTER (WHERE dismissed)) AS revision
+    `SELECT concat_ws(':', count(*), count(journey_id), count(*) FILTER (WHERE dismissed), count(claimed_at)) AS revision
      FROM email_messages WHERE hospital_id = $1`,
     [hospitalId],
   );

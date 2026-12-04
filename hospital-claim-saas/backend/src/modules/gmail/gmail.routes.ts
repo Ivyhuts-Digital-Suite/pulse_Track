@@ -8,6 +8,8 @@ import {
   attachToPatient,
   authUrl,
   dismiss,
+  identify,
+  recheck,
   getContacts,
   gmailStatus,
   liveSync,
@@ -38,6 +40,8 @@ router.post("/unmatched/:id/assign", requireGmail, assign);
 router.get("/unmatched/:id/attachments/:index", requireGmail, attachmentContent);
 router.post("/unmatched/:id/register", requireGmail, registerFromEmail);
 router.post("/unmatched/:id/attach", requireGmail, attachToPatient);
+router.post("/unmatched/:id/identify", requireGmail, identify);
+router.post("/emails/:id/recheck", requireGmail, recheck);
 router.delete("/unmatched/:id", requireGmailAccount, dismiss);
 router.get("/contacts", getContacts);
 router.put("/contacts", allowRoles(UserRole.ADMIN), requireGmailAccount, saveContacts);

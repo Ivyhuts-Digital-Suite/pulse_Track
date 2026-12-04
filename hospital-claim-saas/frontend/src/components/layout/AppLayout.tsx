@@ -1,10 +1,12 @@
 import { Outlet } from "react-router-dom";
+import { useAutoExtract } from "../journey/useAutoExtract";
 import { useMailAutoSync } from "../journey/useMailAutoSync";
 import { Header } from "./Header";
 import { Sidebar } from "./Sidebar";
 
 export function AppLayout() {
   useMailAutoSync();
+  useAutoExtract();
   return (
     <div className="min-h-screen md:flex">
       <Sidebar />
