@@ -19,12 +19,13 @@ import {
   idProofTypes,
   uniqueOptions,
 } from "../data/claimOptions";
+import { errorMessage } from "../components/journey/ui";
 import type { ClaimCase } from "../types";
 import { stageNumbers, stageShortTitles, type ClaimPrefill, type JourneySummary, type StageNumber } from "../types/journey";
 
 type StageFilter = "ALL" | StageNumber;
 const stageTabs: StageFilter[] = ["ALL", ...stageNumbers];
-const canCreateRoles = ["FRONT_DESK", "TPA_DESK", "ADMIN"];
+const canCreateRoles = ["TPA_DESK", "ADMIN"];
 
 interface NewClaimForm {
   patientName: string;
@@ -207,6 +208,8 @@ export function ClaimsListPage() {
     return journeys.filter((journey) => {
       // While the other view is loading, the previous list is still in state.
       if (journey.closed !== isCompletedView) return false;
+      // Intake stays on Overview until stages 1 and 2 are verified and the claim is confirmed.
+      if (!journey.claimConfirmed && !(isCompletedView && journey.outcome === "REJECTED_AT_REVIEW")) return false;
       const matchesSearch = !query || [
         journey.claimNumber,
         journey.patientName,
@@ -316,12 +319,16 @@ export function ClaimsListPage() {
       setSuccessToast("Claim created successfully.");
       window.dispatchEvent(new CustomEvent("claims-updated"));
       await refreshClaims();
-    } catch {
-      setFormError("Unable to create the claim. Check the details and try again.");
+    } catch (failure) {
+      setFormError(errorMessage(failure, "Unable to create the claim. Check the details and try again."));
     } finally {
       setIsSubmitting(false);
     }
   }
+
+  /** A patient's claim can be started once their waiting journey has stages 1 and 2 verified. */
+  const readyForClaim = (patientId: string): boolean =>
+    journeys.some((journey) => journey.patientRecordId === patientId && !journey.claimId && journey.reviewComplete && !journey.onHold);
 
   function openCreateForm(): void {
     setForm(emptyForm);
@@ -371,7 +378,7 @@ export function ClaimsListPage() {
     nextParams.delete("startPatient");
     setSearchParams(nextParams, { replace: true });
     if (!canCreate) {
-      setError("Only Front Desk, TPA Desk and Admin staff can start a claim.");
+      setError("Only TPA / Insurance Desk and Admin staff can start a claim.");
       return;
     }
     if (!patient) {
@@ -478,8 +485,10 @@ export function ClaimsListPage() {
                         <td className="px-3 py-3">
                           <button
                             type="button"
+                            disabled={!readyForClaim(patient._id)}
+                            title={readyForClaim(patient._id) ? undefined : "Save stage 1 and stage 2 on Overview first"}
                             onClick={() => openClaimForRegisteredPatient(patient)}
-                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-800"
+                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
                           >
                             <Plus size={14} /> Start New Claim
                           </button>
@@ -531,7 +540,7 @@ export function ClaimsListPage() {
         </table>
         {journeysLoading && filtered.length === 0 && <p className="p-6 text-center text-sm text-slate-500">Loading claims…</p>}
         {!journeysLoading && !journeysError && filtered.length === 0 && (
-          <p className="p-6 text-center text-sm text-slate-500">{journeys.length === 0 ? isCompletedView ? "No completed claims yet." : "No active journeys yet." : "No claims match these filters."}</p>
+          <p className="p-6 text-center text-sm text-slate-500">{filtered.length === 0 && journeys.every((journey) => !journey.claimConfirmed) ? isCompletedView ? "No completed claims yet." : "No confirmed claims yet. A claim appears here once stages 1 and 2 are saved and the claim is confirmed; until then it stays on Overview." : "No claims match these filters."}</p>
         )}
       </div>
 

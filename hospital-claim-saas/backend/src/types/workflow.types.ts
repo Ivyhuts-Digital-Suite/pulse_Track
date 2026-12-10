@@ -1,6 +1,5 @@
 export enum UserRole {
   ADMIN = "ADMIN",
-  FRONT_DESK = "FRONT_DESK",
   CLINICAL = "CLINICAL",
   TPA_DESK = "TPA_DESK",
 }

@@ -179,7 +179,7 @@ footer{font-size:13px;color:var(--muted);border-top:1px solid var(--line);paddin
   <div class="bar" aria-hidden="true"><i id="bar"></i></div>
 
   <div class="canvas">
-  <svg id="map" viewBox="0 0 1340 780" role="img" aria-label="Hospital staff in four roles use one React web app, which reads uploaded documents inside the browser. The app calls an Express API that runs as a single Vercel function and stores records, documents and email in Postgres on Neon. The API reads and sends mail through the Gmail API, which exchanges messages with hospital records, insurer claim teams and patients. Gmail is built but not yet on the live site, push notifications are not configured, and nothing runs on a schedule. MongoDB and the older two-track journey screens have been removed.">
+  <svg id="map" viewBox="0 0 1340 780" role="img" aria-label="Hospital staff in three roles use one React web app, which reads uploaded documents inside the browser. The app calls an Express API that runs as a single Vercel function and stores records, documents and email in Postgres on Neon. The API reads and sends mail through the Gmail API, which exchanges messages with hospital records, insurer claim teams and patients. Gmail is built but not yet on the live site, push notifications are not configured, and nothing runs on a schedule. MongoDB and the older two-track journey screens have been removed.">
     <defs>
       <marker id="a-web" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2563b8"/></marker>
       <marker id="a-ins" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#9b2f7d"/></marker>
@@ -196,7 +196,6 @@ footer{font-size:13px;color:var(--muted);border-top:1px solid var(--line);paddin
     <rect class="host" x="903" y="132" width="275" height="372" rx="16"/>
 
     <!-- edges -->
-    <path id="e_front_web" data-a="front" data-b="web" class="edge ed-ppl" marker-end="url(#a-ppl)" d="M170 244H210"/>
     <path id="e_clin_web" data-a="clin" data-b="web" class="edge ed-ppl" marker-end="url(#a-ppl)" d="M170 294H210"/>
     <path id="e_tpa_web" data-a="tpa" data-b="web" class="edge ed-ppl" marker-end="url(#a-ppl)" d="M170 344H210"/>
     <path id="e_admin_web" data-a="admin" data-b="web" class="edge ed-ppl" marker-end="url(#a-ppl)" d="M170 394H210"/>
@@ -226,9 +225,8 @@ footer{font-size:13px;color:var(--muted);border-top:1px solid var(--line);paddin
     <text class="el el-red" data-e="e_mongo_db" x="686" y="696">moved</text>
 
     <!-- people -->
-    <g class="node n-ppl" data-id="front" tabindex="0" role="button" aria-label="Front desk staff: details"><rect x="20" y="222" width="150" height="44" rx="10"/><text class="t1" x="34" y="249">Front desk</text></g>
-    <g class="node n-ppl" data-id="clin" tabindex="0" role="button" aria-label="Clinical staff: details"><rect x="20" y="272" width="150" height="44" rx="10"/><text class="t1" x="34" y="299">Clinical</text></g>
-    <g class="node n-ppl" data-id="tpa" tabindex="0" role="button" aria-label="TPA desk staff: details"><rect x="20" y="322" width="150" height="44" rx="10"/><text class="t1" x="34" y="349">TPA desk</text></g>
+    <g class="node n-ppl" data-id="clin" tabindex="0" role="button" aria-label="Clinical team: details"><rect x="20" y="272" width="150" height="44" rx="10"/><text class="t1" x="34" y="299">Clinical team</text></g>
+    <g class="node n-ppl" data-id="tpa" tabindex="0" role="button" aria-label="TPA / insurance desk staff: details"><rect x="20" y="322" width="150" height="44" rx="10"/><text class="t1" x="34" y="349">TPA / Insurance</text></g>
     <g class="node n-ppl" data-id="admin" tabindex="0" role="button" aria-label="Administrator: details"><rect x="20" y="372" width="150" height="44" rx="10"/><text class="t1" x="34" y="399">Admin</text></g>
 
     <!-- frontend -->
@@ -245,7 +243,7 @@ footer{font-size:13px;color:var(--muted);border-top:1px solid var(--line);paddin
     <g class="node n-crm" data-id="api" tabindex="0" role="button" aria-label="Pulse Track API: details"><rect x="480" y="92" width="360" height="328" rx="12"/>
       <text class="t1" x="498" y="121">Pulse Track API</text><text class="t2" x="498" y="140">Express 4 · TypeScript · one serverless function</text>
       <text class="t3" x="498" y="172">/api/auth · /api/users</text><text class="t3" x="498" y="194">/api/patients · /api/claims</text><text class="t3" x="498" y="216">/api/journeys: stages, files, actions</text><text class="t3" x="498" y="238">/api/gmail: sync, contacts, consent</text><text class="t3" x="498" y="260">/api/chat · /api/audit</text><text class="t3" x="498" y="282">/api/health</text>
-      <text class="t2" x="498" y="316">JWT sign-in (8 h) · four roles</text><text class="t2" x="498" y="335">Journey state machine · mail matching</text><text class="t2" x="498" y="354">Uploads up to 4 MB</text>
+      <text class="t2" x="498" y="316">JWT sign-in (8 h) · three roles</text><text class="t2" x="498" y="335">Journey state machine · mail matching</text><text class="t2" x="498" y="354">Uploads up to 4 MB</text>
       <text class="tm" x="498" y="397">api/index.ts → backend/src/app.ts</text></g>
 
     <!-- database -->
@@ -327,7 +325,7 @@ footer{font-size:13px;color:var(--muted);border-top:1px solid var(--line);paddin
   <div class="table-wrap"><table>
     <thead><tr><th>Component</th><th>What it is</th><th>Tech</th><th>Hosting</th><th>Status</th></tr></thead>
     <tbody>
-      <tr><td>Front desk, clinical, TPA desk, admin</td><td>Four staff roles</td><td>Role stored in <span class="mono">users</span></td><td>People</td><td><span class="st live">Live</span></td></tr>
+      <tr><td>Clinical, TPA / insurance desk, admin</td><td>Three staff roles</td><td>Role stored in <span class="mono">users</span></td><td>People</td><td><span class="st live">Live</span></td></tr>
       <tr><td>Hospital records, insurer, patient</td><td>Email correspondents; no login</td><td>Email</td><td>Their own mail</td><td><span class="st off">Not connected</span></td></tr>
       <tr><td>Web app</td><td>Single-page app for staff</td><td>React 18.3, Vite 6.4, Tailwind 3.4, React Router 6, Axios</td><td>Vercel (static files)</td><td><span class="st live">Live</span></td></tr>
       <tr><td>Six-stage journey path and pop-up</td><td>The claim workflow screens</td><td><span class="mono">components/journey</span></td><td>Part of the web app</td><td><span class="st new">Not deployed yet</span></td></tr>
@@ -419,9 +417,8 @@ var EDGE_COLORS = { web: "#2563b8", ins: "#9b2f7d", data: "#1c7c4d", svc: "#8f56
 function m(s) { return '<span class="mono">' + s + "</span>"; }
 
 var NODES = {
-  front: { kind: "People", title: "Front desk", items: ["<b>Registers patients</b> and can create claims.", "Works on <b>stage 1</b> (patient documents), <b>stage 2</b> (hospital documents) and <b>stage 6</b> (collection).", "Can view every other stage but not change it.", "Role name in code: " + m("FRONT_DESK") + "."] },
-  clin: { kind: "People", title: "Clinical staff", items: ["Work on <b>stage 2</b>: diagnosis reports, clinical notes and the itemized bill.", "<b>View only</b> on all other stages.", "Cannot create claims.", "Role name in code: " + m("CLINICAL") + "."] },
-  tpa: { kind: "People", title: "TPA desk", items: ["<b>Runs the insurer side</b>: stages 1 to 6.", "The only non-admin role for <b>stages 3, 4 and 5</b>.", "Confirms insurer decisions and sends claim mail.", "Role name in code: " + m("TPA_DESK") + "."] },
+  clin: { kind: "People", title: "Clinical Team", items: ["Own <b>stage 2</b>: they request and verify diagnosis reports, clinical notes and the itemized bill.", "<b>View only</b> on all other stages.", "Hand over to the TPA / insurance desk, who confirm and create the claim; they cannot create claims.", "Role name in code: " + m("CLINICAL") + "."] },
+  tpa: { kind: "People", title: "TPA / Insurance Desk", items: ["<b>Runs everything else</b>: verifies patient documents (stage 1), confirms and creates the claim, and handles stages 3 to 6.", "The only non-admin role for <b>stages 1 and 3 to 6</b>; registers patients and creates claims.", "Confirms insurer decisions and sends claim mail.", "Role name in code: " + m("TPA_DESK") + "."] },
   admin: { kind: "People", title: "Admin", items: ["<b>Can edit every stage.</b>", "<b>Approves new accounts</b> through " + m("PATCH /api/users/:id/status") + ".", "Connects Gmail and manages hospital and insurer addresses in <b>Settings</b>.", "Anyone may request any role at sign-up; the account stays <b>pending</b> until an admin approves it."] },
   web: { kind: "Frontend", title: "Web app", items: ["<b>React 18 single-page app</b> built with Vite and styled with Tailwind.", "Screens: " + m("/") + ", " + m("/claims") + ", " + m("/claims/:id") + ", " + m("/settings") + ", " + m("/login") + ", " + m("/register") + ".", "<b>Sign-in token</b> is kept in " + m("localStorage") + " and sent as a Bearer header; a 401 returns you to login.", "Journey lists <b>refresh every 15 seconds</b> while the tab is visible.", "Every stage opens a <b>side-by-side pop-up</b>: the document on the left, fields, actions and email thread on the right."] },
   ocr: { kind: "Frontend", title: "Document reading", items: ["<b>Runs in the browser</b>, so recognition needs no server.", "<b>Digital PDFs</b> are read from their text layer; scanned pages use Tesseract. At most <b>5 pages</b>.", "Aadhaar cards get extra passes, and a number found without other card signs must pass its <b>check digit</b>.", "Photos over <b>4 MB</b> are compressed before upload; the original is what gets read.", "Results only <b>pre-fill fields</b>. A person checks and saves them.", "The live site reads <b>ID cards at registration</b>; PDF and stage-document reading arrive with the push."] },
@@ -447,7 +444,7 @@ function s(e, n, t, d) { return { e: e, n: n, t: t, d: d }; }
 
 var JOURNEYS = [
   { id: "register", name: "Register a patient", c: "web", steps: [
-    s("e_front_web", "web", "The front desk registers a patient", "They open Register New Patient and upload the ID card, or type the details."),
+    s("e_tpa_web", "web", "The TPA desk registers a patient", "They open Register New Patient and upload the ID card, or review the details read from an email."),
     s("e_web_ocr", "ocr", "The browser reads the card", "Tesseract extracts the name, date of birth and 12-digit ID, which staff can correct."),
     s("e_ocr_cdn", "cdn", "The reading engine is downloaded", "The worker and English language data come from jsDelivr."),
     s("e_web_api", "api", "The details reach the API", "POST /api/patients validates them and rejects a duplicate ID."),
@@ -485,7 +482,7 @@ var JOURNEYS = [
     s("e_web_api", "api", "Staff send the denial notice", "notifyDenial runs only when someone clicks it on stage 5."),
     s("e_api_gmail", "gmail", "The notice is composed", "It states the reason and the amount payable, with the ID masked."),
     s("e_gmail_pat", "pat", "The patient is told what's due", "They are asked to settle directly with the hospital billing desk."),
-    s("e_front_web", "web", "The front desk takes the money", "On stage 6 they enter the amount and receipt number."),
+    s("e_tpa_web", "web", "The TPA desk takes the money", "On stage 6 they enter the amount and receipt number."),
     s("e_web_api", "api", "The collection is submitted", "markCollected needs a note if less than the balance was collected."),
     s("e_api_db", "db", "The claim is closed", "claim_cases is marked closed and the action is written to audit_logs.")
   ] },

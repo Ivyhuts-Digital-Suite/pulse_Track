@@ -6,17 +6,13 @@ import { SmartCombobox } from "../components/SmartCombobox";
 import { QuickReferenceGuide } from "../components/auth/QuickReferenceGuide";
 import { wardDepartmentPresets } from "../data/claimOptions";
 import { useAuth } from "../context/AuthContext";
+import { roleDescriptions, roleLabels } from "../data/roles";
 import type { UserRole } from "../types";
 
-const roles: Array<{ value: UserRole; label: string; description: string }> = [
-  { value: "FRONT_DESK", label: "Front Desk", description: "Patient Registration, KYC & Final Billing" },
-  { value: "TPA_DESK", label: "TPA Desk", description: "Policy Verification, Pre-Auth & Claim Settlement" },
-  { value: "CLINICAL", label: "Clinical", description: "Medical Estimates, Treatment & Discharge Summary" },
-  { value: "ADMIN", label: "Admin", description: "System Oversight, Staff Approval & Tenant Config" },
-];
+const roles: Array<{ value: UserRole; label: string; description: string }> = (["TPA_DESK", "CLINICAL", "ADMIN"] as const)
+  .map((value) => ({ value, label: roleLabels[value], description: roleDescriptions[value] }));
 
 const departmentsByRole: Record<UserRole, string[]> = {
-  FRONT_DESK: ["Front Desk / Admissions", "Patient Registration", "Billing"],
   TPA_DESK: ["TPA & Insurance Cell", "Policy Verification", "Claims & Settlement"],
   CLINICAL: ["General Surgery", "Medicine", "Orthopedics", "Emergency", "Nursing"],
   ADMIN: ["Administration", "IT & Systems", "Hospital Operations"],

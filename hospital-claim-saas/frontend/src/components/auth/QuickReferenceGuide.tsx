@@ -1,18 +1,13 @@
-const roleResponsibilities = [
-  { role: "Front Desk", description: "Patient Registration, KYC & Final Billing" },
-  { role: "TPA Desk", description: "Policy Verification, Pre-Auth & Claim Settlement" },
-  { role: "Clinical", description: "Medical Estimates, Treatment & Discharge Summary" },
-  { role: "Admin", description: "System Oversight, Staff Approval & Tenant Config" },
-];
+import { roleDescriptions, roleLabels } from "../../data/roles";
+const roleResponsibilities = (["TPA_DESK", "CLINICAL", "ADMIN"] as const).map((role) => ({ role: roleLabels[role], description: roleDescriptions[role] }));
 
 const claimLifecycle = [
-  { stage: "01 · Register", detail: "Front Desk captures patient details, consent and ID proof." },
-  { stage: "02 · Assess & verify", detail: "Clinical records diagnosis and plan; TPA Desk verifies KYC and policy." },
-  { stage: "03 · Pre-authorize", detail: "Clinical provides the estimate; TPA Desk records the pre-authorization decision." },
-  { stage: "04 · Treat & monitor", detail: "Clinical records treatment progress and enhancement needs." },
-  { stage: "05 · Discharge", detail: "Clinical completes the summary; Front Desk finalizes the bill." },
-  { stage: "06 · Submit claim", detail: "TPA Desk dispatches the final packet and handles insurer queries." },
-  { stage: "07 · Settle & close", detail: "TPA Desk records payout, deductions and settlement reference." },
+  { stage: "01 · Patient documents", detail: "Documents arrive by email or upload and are read automatically; the TPA / Insurance Desk checks and verifies them." },
+  { stage: "02 · Hospital documents", detail: "The Clinical Team verifies the hospital's reports and bill; the TPA / Insurance Desk then confirms and creates the claim." },
+  { stage: "03 · Insurer reply", detail: "The TPA / Insurance Desk submits the claim, answers queries and records the insurer's decision." },
+  { stage: "04 · Claim payment", detail: "The TPA / Insurance Desk records the insurer's payment and reference." },
+  { stage: "05 · Denial", detail: "If the claim is rejected, the patient is told and asked to pay the hospital." },
+  { stage: "06 · Collect", detail: "The TPA / Insurance Desk confirms the settlement or the amount collected, and the claim closes." },
 ];
 
 export function QuickReferenceGuide() {
@@ -30,7 +25,7 @@ export function QuickReferenceGuide() {
           </section>
         ))}
       </div>
-      <h3 className="mb-3 mt-6 text-sm font-semibold text-slate-900">Seven-stage claim lifecycle</h3>
+      <h3 className="mb-3 mt-6 text-sm font-semibold text-slate-900">Six-stage claim journey</h3>
       <ol className="space-y-3">
         {claimLifecycle.map(({ stage, detail }) => (
           <li key={stage} className="flex gap-3">

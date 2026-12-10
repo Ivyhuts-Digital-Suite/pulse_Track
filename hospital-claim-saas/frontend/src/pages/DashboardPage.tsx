@@ -6,6 +6,7 @@ import { useJourneys } from "../components/journey/useJourneys";
 import { stageNumbers, stageShortTitles, type ClaimPrefill } from "../types/journey";
 import { PatientClaimJourney } from "../components/dashboard/PatientClaimJourney";
 import { RegisterPatientModal } from "../components/patients/RegisterPatientModal";
+import { errorMessage } from "../components/journey/ui";
 import type { ClaimCase } from "../types";
 import type { StaffAccount } from "../data/demoStaff";
 import { getDiagnosisOptions, getPayerOptions, getTpaOptionLabels, getTpaOptions, getWardDepartmentOptions, idProofTypes } from "../data/claimOptions";
@@ -132,8 +133,8 @@ export function DashboardPage() {
       setClaimFormOpen(false);
       window.dispatchEvent(new CustomEvent("claims-updated"));
       await axiosClient.get<ClaimCase[]>("/claims").then(({ data }) => setClaims(data)).catch(() => undefined);
-    } catch {
-      setClaimError("Unable to create the claim.");
+    } catch (failure) {
+      setClaimError(errorMessage(failure, "Unable to create the claim."));
     } finally {
       setClaimSubmitting(false);
     }

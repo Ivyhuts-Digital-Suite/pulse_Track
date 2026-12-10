@@ -7,7 +7,7 @@ import { createClaim, downloadClaimDocument, getClaim, listClaims } from "./clai
 const router = Router();
 router.use(requireAuth);
 router.get("/", listClaims);
-router.post("/", allowRoles(UserRole.ADMIN, UserRole.FRONT_DESK, UserRole.TPA_DESK), createClaim);
+router.post("/", allowRoles(UserRole.ADMIN, UserRole.TPA_DESK), createClaim);
 router.get("/:id/documents/:docId/file", downloadClaimDocument);
 router.get("/:id", getClaim);
 

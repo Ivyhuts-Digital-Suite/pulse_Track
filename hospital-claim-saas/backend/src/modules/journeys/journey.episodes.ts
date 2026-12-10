@@ -7,7 +7,7 @@ export async function openEpisodes(hospitalId: string, patientId: string): Promi
   const open: JourneyRecord[] = [];
   for (const journey of (await listJourneys(hospitalId)).filter((item) => item.patientId === patientId)) {
     // Collected or closed claims are finished episodes.
-    if (journey.data.collection) continue;
+    if (journey.data.collection || journey.data.rejection) continue;
     if (journey.claimId) {
       const claim = await findTenantClaim(journey.claimId, hospitalId);
       if (!claim || claim.isClosed) continue;

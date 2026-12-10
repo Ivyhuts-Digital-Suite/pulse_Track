@@ -25,6 +25,32 @@ export const kindsByStage: Record<StageNumber, readonly FileKind[]> = {
   6: ["RECEIPT", "OTHER"],
 };
 
+export const kindLabels: Partial<Record<FileKind, string>> = {
+  GOV_ID: "Government ID card",
+  POLICY_CARD: "Health policy card",
+  DIAGNOSIS_REPORT: "Diagnosis report",
+  CLINICAL_NOTES: "Clinical notes",
+  ITEMIZED_BILL: "Itemized hospital bill",
+};
+
+/** What a stage cannot be saved, and so verified, without. */
+export const requiredFieldKeys: Record<StageNumber, readonly string[]> = {
+  1: ["patientName", "policyNumber", "insurerName"],
+  2: ["finalBillAmount", "diagnosis"],
+  3: [],
+  4: [],
+  5: [],
+  6: [],
+};
+
+export const fieldLabels: Record<string, string> = {
+  patientName: "Patient Name",
+  policyNumber: "Policy Number",
+  insurerName: "Insurer / TPA Name",
+  finalBillAmount: "Final Bill Amount",
+  diagnosis: "Diagnosis / Procedure",
+};
+
 export const requiredPatientKinds: readonly FileKind[] = ["GOV_ID", "POLICY_CARD"];
 export const requiredHospitalKinds: readonly FileKind[] = ["DIAGNOSIS_REPORT", "CLINICAL_NOTES", "ITEMIZED_BILL"];
 
@@ -68,7 +94,20 @@ export interface PatientNotice {
   message?: string;
 }
 
+/** Who stopped a journey during review, and why. */
+export interface ReviewDecision {
+  reason: string;
+  at: string;
+  by: string;
+  /** The stage the journey was on, which decides who may lift a hold. */
+  stage?: StageNumber;
+}
+
 export interface JourneyData {
+  /** Paused during review. It can be resumed. */
+  hold?: ReviewDecision;
+  /** Closed during review. It cannot be reopened. */
+  rejection?: ReviewDecision;
   patientEmail?: string;
   /** Per stage, the details filled in from documents that nobody has confirmed yet. */
   autoFields?: Record<string, string[]>;

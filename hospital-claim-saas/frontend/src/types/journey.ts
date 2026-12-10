@@ -49,6 +49,8 @@ export interface JourneySummary {
   currentStage: StageNumber;
   closed: boolean;
   pendingDepartment: UserRole | null;
+  /** Set while the journey is only waiting on the hospital or the insurer. */
+  waitingOn: "HOSPITAL" | "INSURER" | null;
   task: string;
   statusLabel: string;
   isMyTurn: boolean;
@@ -59,7 +61,15 @@ export interface JourneySummary {
   settledAmount: number | null;
   patientBalance: number | null;
   patientCollected: number | null;
-  outcome: "SETTLED_INSURANCE" | "COLLECTED_PATIENT" | null;
+  outcome: "SETTLED_INSURANCE" | "COLLECTED_PATIENT" | "REJECTED_AT_REVIEW" | null;
+  /** Paused during review. It can be resumed. */
+  onHold: boolean;
+  holdReason: string | null;
+  rejectionReason: string | null;
+  /** Stages 1 and 2 are verified. */
+  reviewComplete: boolean;
+  /** The claim exists and its documents are verified, so it belongs on the Claims page. */
+  claimConfirmed: boolean;
   utrReference: string | null;
   closedAt: string | null;
   updatedAt: string;
@@ -179,6 +189,8 @@ export const decisionLabels: Record<InsurerDecision, string> = {
 type SendMethod = "EMAIL" | "MANUAL" | "LEGACY";
 
 export interface JourneyData {
+  hold?: { reason: string; at: string; by: string; stage?: StageNumber };
+  rejection?: { reason: string; at: string; by: string };
   /** Per stage, details filled from documents that nobody has confirmed yet. */
   autoFields?: Record<string, string[]>;
   /** Per stage, details an operator typed, changed or cleared. Documents never replace these. */

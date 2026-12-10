@@ -5,6 +5,7 @@ import { Activity } from "lucide-react";
 import { QuickReferenceGuide } from "../components/auth/QuickReferenceGuide";
 import { useAuth } from "../context/AuthContext";
 import { demoStaffAccounts, isDemoStaffAccount } from "../data/demoStaff";
+import { roleLabels } from "../data/roles";
 
 export function LoginPage() {
   const { user, login } = useAuth();
@@ -76,13 +77,7 @@ export function LoginPage() {
                   }}
                   className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 transition hover:border-teal-600 hover:bg-teal-50 hover:text-teal-800"
                 >
-                  {account.role === "FRONT_DESK"
-                    ? "Front Desk"
-                    : account.role === "TPA_DESK"
-                      ? "TPA Desk"
-                      : account.role === "CLINICAL"
-                        ? "Clinical"
-                        : "Admin"}
+                  {roleLabels[account.role]}
                   {isDemoStaffAccount(account) && " (Demo Account)"}
                 </button>
               ))}

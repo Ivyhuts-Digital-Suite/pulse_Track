@@ -1,4 +1,4 @@
-export type UserRole = "ADMIN" | "FRONT_DESK" | "CLINICAL" | "TPA_DESK";
+export type UserRole = "ADMIN" | "CLINICAL" | "TPA_DESK";
 
 export type WorkflowStage =
   | "01_REGISTER"

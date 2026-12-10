@@ -118,7 +118,9 @@ CREATE TABLE IF NOT EXISTS journeys (
   created_at   timestamptz NOT NULL DEFAULT now(),
   updated_at   timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS journeys_open_patient_idx ON journeys (hospital_id, patient_id) WHERE claim_id IS NULL;
+-- One journey at a time waits for each patient's claim. One rejected at review no longer counts.
+CREATE UNIQUE INDEX IF NOT EXISTS journeys_waiting_patient_idx ON journeys (hospital_id, patient_id) WHERE claim_id IS NULL AND NOT (data ? 'rejection');
+DROP INDEX IF EXISTS journeys_open_patient_idx;
 CREATE INDEX IF NOT EXISTS journeys_tenant_idx ON journeys (hospital_id, updated_at DESC);
 
 -- Removed files are only marked, so that nothing received is ever lost.
@@ -191,4 +193,7 @@ CREATE TABLE IF NOT EXISTS gmail_state (
 -- Documents held in Google Drive keep their details here and their content there.
 ALTER TABLE journey_files ADD COLUMN IF NOT EXISTS drive_file_id text;
 ALTER TABLE journey_files ADD COLUMN IF NOT EXISTS drive_link text;
+
+-- The Front Desk role was retired: its accounts become TPA / Insurance Desk accounts.
+UPDATE users SET role = 'TPA_DESK' WHERE role = 'FRONT_DESK';
 `;

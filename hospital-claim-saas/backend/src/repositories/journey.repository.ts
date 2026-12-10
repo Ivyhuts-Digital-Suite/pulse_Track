@@ -88,7 +88,7 @@ export async function findJourneyByClaim(claimId: string, hospitalId: string): P
 
 export async function findOpenPatientJourney(patientId: string, hospitalId: string): Promise<JourneyRecord | null> {
   const [row] = await query<JourneyRecord>(
-    `SELECT ${columns} FROM journeys WHERE patient_id = $1 AND hospital_id = $2 AND claim_id IS NULL`,
+    `SELECT ${columns} FROM journeys WHERE patient_id = $1 AND hospital_id = $2 AND claim_id IS NULL AND NOT (data ? 'rejection')`,
     [patientId, hospitalId],
   );
   return row ? compact(row) : null;
@@ -197,6 +197,22 @@ export async function updateFile(
     client,
   );
   return compact(row);
+}
+
+/** Marks every stored document on a stage as verified, and says which ones were not already. */
+export async function verifyStageFiles(
+  journeyId: string,
+  stage: number,
+  client: Queryable,
+): Promise<Array<{ _id: string; kind: FileKind; originalName: string }>> {
+  return query(
+    `UPDATE journey_files SET verified = true
+     WHERE journey_id = $1 AND stage = $2 AND removed_at IS NULL AND NOT verified
+       AND (content IS NOT NULL OR claim_document_id IS NOT NULL OR drive_file_id IS NOT NULL)
+     RETURNING id AS "_id", kind, original_name AS "originalName"`,
+    [journeyId, stage],
+    client,
+  );
 }
 
 export async function markFileRemoved(id: string, client: Queryable): Promise<void> {

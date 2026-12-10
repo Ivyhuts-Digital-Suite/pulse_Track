@@ -14,6 +14,7 @@ import {
   saveJourneyData,
   touchJourney,
   updateFile,
+  verifyStageFiles,
   type JourneyRecord,
 } from "../../repositories/journey.repository";
 import { isId } from "../../repositories/shared";
@@ -28,7 +29,8 @@ import { ActionError, isActionName, runAction } from "./journey.actions";
 import { journeyFileContent } from "./journey.files";
 import { ensureJourneys, journeyDetail, listSummaries, loadParties, patientEmailOf } from "./journey.service";
 import { canEditStage } from "./journey.state";
-import { fileKinds, kindsByStage, stageFieldKeys, type StageNumber } from "./journey.types";
+import { fieldLabels, fileKinds, kindLabels, kindsByStage, requiredFieldKeys, stageFieldKeys, type StageNumber } from "./journey.types";
+import { requiredHospitalKinds, requiredPatientKinds } from "./journey.types";
 
 const stageSchema = z.coerce.number().int().min(1).max(6).transform((value) => value as StageNumber);
 const readOnlyMessage = "Your role can view this stage but cannot update it";
@@ -161,6 +163,8 @@ export async function saveStageFields(req: Request, res: Response, next: NextFun
 
     await transaction(async (client) => {
       const current = (await findJourney(journey._id, journey.hospitalId, { client, lock: true }))!;
+      if (current.data.hold) throw new ActionError(409, "This journey is on hold. Resume it before saving.");
+      if (current.data.rejection) throw new ActionError(409, "This journey was rejected at review.");
       const data = structuredClone(current.data);
       const saved = data.fields?.[stage.data] ?? {};
       const edited = new Set(parsed.data.edited ?? stageFieldKeys[stage.data].filter((key) => (submitted[key] ?? "") !== (saved[key] ?? "")));
@@ -172,6 +176,20 @@ export async function saveStageFields(req: Request, res: Response, next: NextFun
         if (value) fields[key] = value;
         // Saving confirms every detail the operator had in front of them.
         if (edited.has(key) || (submitted[key] ?? "") === (saved[key] ?? "")) unconfirmed.delete(key);
+      }
+      // Saving stage 1 or 2 verifies its documents, so it needs everything the stage cannot be verified without.
+      const reviewed = stage.data === 1 || stage.data === 2;
+      if (reviewed) {
+        const stored = (await listFiles([current._id], client)).filter((file) => file.stage === stage.data && file.stored);
+        const kinds = stage.data === 1 ? requiredPatientKinds : requiredHospitalKinds;
+        const missingDocuments = kinds.filter((kind) => !stored.some((file) => file.kind === kind)).map((kind) => kindLabels[kind] ?? kind);
+        const missingFields = requiredFieldKeys[stage.data].filter((key) => !fields[key]).map((key) => fieldLabels[key] ?? key);
+        if (missingDocuments.length || missingFields.length) {
+          throw new ActionError(409, [
+            missingDocuments.length ? `Missing required document: ${missingDocuments.join(", ")}` : "",
+            missingFields.length ? `Missing required details: ${missingFields.join(", ")}` : "",
+          ].filter(Boolean).join(". "));
+        }
       }
       data.fields = { ...data.fields, [stage.data]: fields };
       data.autoFields = { ...data.autoFields, [stage.data]: [...unconfirmed] };
@@ -189,10 +207,15 @@ export async function saveStageFields(req: Request, res: Response, next: NextFun
         }
       }
       await recordAuditEvent(req.user!, current.claimId ?? current._id, "STAGE_DETAILS_SAVED", { stage: stage.data }, client);
+      if (reviewed) {
+        for (const file of await verifyStageFiles(current._id, stage.data, client)) {
+          await recordAuditEvent(req.user!, current.claimId ?? current._id, "DOCUMENT_VERIFIED", { stage: stage.data, docType: file.kind, originalName: file.originalName }, client);
+        }
+      }
     });
     await respondWithDetail(req, res, journey._id);
   } catch (error) {
-    next(error);
+    fail(res, next, error);
   }
 }
 

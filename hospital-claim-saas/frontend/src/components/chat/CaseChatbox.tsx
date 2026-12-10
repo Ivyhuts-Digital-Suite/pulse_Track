@@ -1,14 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { axiosClient } from "../../api/axiosClient";
-import type { ChatMessage, UserRole } from "../../types";
+import type { ChatMessage } from "../../types";
 import { useAuth } from "../../context/AuthContext";
+import { roleLabels } from "../../data/roles";
 
-const roleLabels: Record<UserRole, string> = {
-  ADMIN: "Admin",
-  FRONT_DESK: "Front Desk",
-  CLINICAL: "Clinical",
-  TPA_DESK: "TPA Desk",
-};
 
 function getUserId(value: ChatMessage["senderId"] | ChatMessage["readReceipts"][number]): string {
   return typeof value === "string" ? value : value._id;

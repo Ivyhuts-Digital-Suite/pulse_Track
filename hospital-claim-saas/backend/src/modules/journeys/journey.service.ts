@@ -22,12 +22,12 @@ import { driveAccess } from "../drive/drive.access";
 import { gmailAccess } from "../gmail/gmail.access";
 import { legacyData, legacyPlacement } from "./journey.legacy";
 import { isIdCard } from "./journey.idcards";
-import { canEditStage, deriveJourney, insurerState } from "./journey.state";
+import { canEditStage, deriveJourney, insurerState, isMyTurn } from "./journey.state";
 import type { StageNumber } from "./journey.types";
 
 const stageNumbers: StageNumber[] = [1, 2, 3, 4, 5, 6];
 
-export const claimCreatorRoles = [UserRole.ADMIN, UserRole.FRONT_DESK, UserRole.TPA_DESK];
+export const claimCreatorRoles = [UserRole.ADMIN, UserRole.TPA_DESK];
 
 export function claimNumber(claim: Pick<ClaimRecord, "_id" | "createdAt">): string {
   return `CLM-${new Date(claim.createdAt).getFullYear()}-${claim._id.slice(-6).toUpperCase()}`;
@@ -122,9 +122,8 @@ export function summarize(
       .filter((value): value is string => Boolean(value?.trim()))
       .map((value) => [value.toLocaleLowerCase(), value]),
   ).values()].slice(0, 2).join(" · ");
-  const isMyTurn = progress.pendingRole !== null && (user.role === progress.pendingRole ||
-    (user.role === UserRole.TPA_DESK && progress.task === "Confirm the claim"));
-  const departments: Record<UserRole, string> = { ADMIN: "Admin", FRONT_DESK: "Front Desk", CLINICAL: "Clinical", TPA_DESK: "TPA Desk" };
+  const myTurn = isMyTurn(progress, user.role);
+  const departments: Record<UserRole, string> = { ADMIN: "Admin", CLINICAL: "Clinical Team", TPA_DESK: "TPA / Insurance Desk" };
   const collection = journey.data.collection;
   const legacySettled = claim?.stageData?.settleClose;
 
@@ -147,21 +146,32 @@ export function summarize(
     currentStage: progress.currentStage,
     closed: progress.closed,
     pendingDepartment: progress.pendingRole,
+    waitingOn: progress.waitingOn,
     task: progress.task,
     statusLabel: progress.closed
-      ? "Journey complete"
-      : isMyTurn
-        ? `Your Action Required — ${progress.task}`
-        : `${progress.task} is pending at ${departments[progress.pendingRole!]}`,
-    isMyTurn: !progress.closed && isMyTurn,
+      ? journey.data.rejection ? "Rejected at review" : "Journey complete"
+      : progress.onHold
+        ? `On hold: ${journey.data.hold!.reason}`
+      : progress.waitingOn
+        ? `Waiting on ${progress.waitingOn === "HOSPITAL" ? "hospital" : "insurer"}`
+        : myTurn
+          ? `Your Action Required — ${progress.task}`
+          : `Task pending at ${departments[progress.pendingRole!]} — ${progress.task}`,
+    isMyTurn: myTurn,
     hasDraft: !claim && Boolean(journey.data.draft),
     insurerState: insurerState(journey.data),
+    onHold: progress.onHold,
+    holdReason: journey.data.hold?.reason ?? null,
+    rejectionReason: journey.data.rejection?.reason ?? null,
+    reviewComplete: progress.reviewComplete,
+    // A claim counts once its patient and hospital documents are verified, or once it has been completed.
+    claimConfirmed: Boolean(claim) && (progress.closed || progress.reviewComplete),
     claimedAmount: journey.data.insurer?.claimedAmount ?? claim?.encounter.estimatedAmount ?? null,
     approvedAmount: journey.data.insurer?.approvedAmount ?? null,
     settledAmount: collection?.insuranceAmount ?? journey.data.payment?.amount ?? legacySettled?.settledAmount ?? null,
     patientBalance: progress.patientBalance ?? null,
     patientCollected: collection?.patientAmount ?? null,
-    outcome: collection?.outcome ?? null,
+    outcome: collection?.outcome ?? (journey.data.rejection ? "REJECTED_AT_REVIEW" as const : null),
     utrReference: collection?.utr || journey.data.payment?.utr || legacySettled?.settlementRef || null,
     closedAt: progress.closed ? collection?.at ?? (claim?.closedAt ?? claim?.updatedAt)?.toISOString() ?? null : null,
     updatedAt: journey.updatedAt.toISOString(),

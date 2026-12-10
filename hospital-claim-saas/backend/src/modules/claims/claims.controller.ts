@@ -7,7 +7,9 @@ import { isId, userSummaries } from "../../repositories/shared";
 import { WorkflowStage } from "../../types/workflow.types";
 import { recordAuditEvent } from "../audit/audit.service";
 import { claimDocumentContent } from "../journeys/journey.files";
+import { findOpenPatientJourney, listFiles } from "../../repositories/journey.repository";
 import { attachClaimJourney } from "../journeys/journey.service";
+import { hospitalStage, patientStage } from "../journeys/journey.state";
 
 const nonEmptyString = z.string().trim().min(1);
 const nonNegativeNumber = z.number().finite().nonnegative();
@@ -90,6 +92,23 @@ export async function createClaim(req: Request, res: Response, next: NextFunctio
     }
     // A claim typed in for an already registered patient still joins that patient's journey.
     journeyPatientId ??= (await listTenantPatients(req.user!.hospitalId)).find((item) => item.uhid === patient.patientId)?._id;
+    // A registered patient's claim is confirmed only once their documents and the hospital's have been verified.
+    if (journeyPatientId) {
+      const waiting = await findOpenPatientJourney(journeyPatientId, req.user!.hospitalId);
+      if (!waiting) {
+        res.status(409).json({ message: "This patient has no journey waiting for a claim. Attach their documents on Overview to start one." });
+        return;
+      }
+      if (waiting.data.hold) {
+        res.status(409).json({ message: "This journey is on hold. Resume it on Overview first." });
+        return;
+      }
+      const snapshot = { hasClaim: false, claimClosed: false, data: waiting.data, files: await listFiles([waiting._id]) };
+      if (patientStage(snapshot) !== "VERIFIED" || hospitalStage(snapshot) !== "COMPLETE") {
+        res.status(409).json({ message: "Save stage 1 (patient documents) and stage 2 (hospital documents) first. A claim is confirmed once both are verified." });
+        return;
+      }
+    }
     const claim = await transaction(async (client) => {
       const created = await insertClaim({
         hospitalId: req.user!.hospitalId,

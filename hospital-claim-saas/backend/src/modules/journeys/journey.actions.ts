@@ -58,6 +58,9 @@ const schemas = {
   }).strict(),
   setPatientEmail: z.object({ email: z.union([email, z.literal("")]) }).strict(),
   sendNotice: z.object({ kind: z.enum(["approval", "settlement", "rejection"]) }).strict(),
+  holdJourney: z.object({ reason: z.string().trim().min(3).max(500) }).strict(),
+  resumeJourney: z.object({}).strict(),
+  rejectJourney: z.object({ reason: z.string().trim().min(3).max(500) }).strict(),
 };
 
 export type ActionName = keyof typeof schemas;
@@ -75,6 +78,10 @@ export const actionStages: Record<ActionName, StageNumber> = {
   markCollected: 6,
   // Open to everyone who can take the step that sends it.
   sendNotice: 6,
+  // Review is stage 1 or 2; who may stop it is settled by the stage the journey is on.
+  holdJourney: 2,
+  resumeJourney: 2,
+  rejectJourney: 2,
 };
 
 export function isActionName(value: string): value is ActionName {
@@ -145,6 +152,20 @@ async function emailPatient(context: Context, kind: NoticeKind): Promise<void> {
   const at = new Date().toISOString();
   data.notices = { ...data.notices, [kind]: { status: "SENT", at, to } };
   if (kind === "rejection") data.denial = { notifiedAt: at, notifiedTo: to, method: "EMAIL", payableAmount: payable };
+}
+
+/**
+ * Review can only stop or restart a journey before its claim has gone to the insurer, and only the people who
+ * can act on that stage: a hold placed at stage 1 is lifted by those who could place it. Returns the stage.
+ */
+function reviewing(context: Context): StageNumber {
+  if (insurerState(context.data) !== "NOT_SUBMITTED") throw new ActionError(409, "The claim has gone to the insurer. It can no longer be rejected or held here.");
+  const progress = deriveJourney({ hasClaim: Boolean(context.claim), claimClosed: Boolean(context.claim?.isClosed), data: context.data, files: context.files });
+  const stage = context.data.hold?.stage ?? progress.currentStage;
+  if (stage > 2 || !canEditStage(context.user.role, stage)) {
+    throw new ActionError(403, "Your role cannot reject, hold or resume the journey at this step.");
+  }
+  return stage;
 }
 
 type Handlers = { [Name in ActionName]: (context: Context, input: z.infer<(typeof schemas)[Name]>) => Promise<void> };
@@ -239,6 +260,33 @@ const handlers: Handlers = {
 
   async sendNotice(context, input) {
     await emailPatient(context, input.kind as NoticeKind);
+  },
+
+  async holdJourney(context, input) {
+    const stage = reviewing(context);
+    context.data.hold = { reason: input.reason as string, at: new Date().toISOString(), by: context.user.name, stage };
+  },
+
+  async resumeJourney(context) {
+    if (!context.data.hold) throw new ActionError(409, "This journey is not on hold.");
+    reviewing(context);
+    delete context.data.hold;
+  },
+
+  async rejectJourney(context, input) {
+    reviewing(context);
+    const { data } = context;
+    data.rejection = { reason: input.reason as string, at: new Date().toISOString(), by: context.user.name };
+    delete data.hold;
+    // A claim already created for it is closed as well. Nobody is emailed.
+    if (context.claim) {
+      const claim = context.claim;
+      claim.isClosed = true;
+      claim.closedAt = new Date();
+      claim.stage = WorkflowStage.SETTLE_CLOSE;
+      claim.stageData = { ...claim.stageData, settleClose: { settledAmount: 0, deductions: 0, settlementRef: "Rejected at review" } };
+      await saveClaim(claim, context.client);
+    }
   },
 
   async dismissSuggestion(context) {
@@ -365,6 +413,7 @@ export async function runAction(user: AuthenticatedUser, journeyId: string, name
     const data: JourneyData = structuredClone(journey.data);
     const closed = deriveJourney({ hasClaim: Boolean(claim), claimClosed: Boolean(claim?.isClosed), data, files }).closed;
     if (closed && name !== "setPatientEmail" && name !== "sendNotice") throw new ActionError(409, "This journey is complete.");
+    if (journey.data.hold && !["resumeJourney", "rejectJourney", "setPatientEmail"].includes(name)) throw new ActionError(409, "This journey is on hold. Resume it first.");
 
     const context: Context = { user, journey, data, claim, patient, files, client };
     await (handlers[name] as (context: Context, input: unknown) => Promise<void>)(context, parsed.data);

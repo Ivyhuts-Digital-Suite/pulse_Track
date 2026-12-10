@@ -35,7 +35,7 @@ export const stageFormConfig: Record<WorkflowStage, StageFormConfig> = {
   "01_REGISTER": {
     dataKey: "register",
     label: "Register",
-    allowedRoles: ["FRONT_DESK", "CLINICAL", "TPA_DESK"],
+    allowedRoles: ["CLINICAL", "TPA_DESK"],
     fields: [
       { key: "consentSigned", label: "Patient consent has been signed", kind: "checkbox", required: true },
       {
@@ -125,7 +125,7 @@ export const stageFormConfig: Record<WorkflowStage, StageFormConfig> = {
   "05_DISCHARGE": {
     dataKey: "discharge",
     label: "Discharge",
-    allowedRoles: ["CLINICAL", "TPA_DESK", "FRONT_DESK"],
+    allowedRoles: ["CLINICAL", "TPA_DESK"],
     fields: [
       { key: "diagnosis", label: "Confirmed diagnosis", kind: "text", required: true },
       { key: "dischargeSummary", label: "Discharge summary", kind: "textarea", required: true },

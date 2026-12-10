@@ -68,7 +68,6 @@ export async function registrationDepartments(_req: Request, res: Response, next
     const users = await listTenantUsers(hospitalId, true);
     const departments: Record<UserRole, string[]> = {
       [UserRole.ADMIN]: [],
-      [UserRole.FRONT_DESK]: [],
       [UserRole.TPA_DESK]: [],
       [UserRole.CLINICAL]: [],
     };

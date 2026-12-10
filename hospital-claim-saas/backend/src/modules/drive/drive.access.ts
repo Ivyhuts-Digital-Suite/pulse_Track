@@ -1,6 +1,6 @@
 import { env } from "../../config/env";
 import type { AuthenticatedUser } from "../../middleware/auth.middleware";
-import { demoUsers } from "../../services/demoSeed.service";
+import { demoUsers, retiredDemoEmails } from "../../services/demoSeed.service";
 import { isDriveConfigured } from "./drive.client";
 
 export interface DriveAccess {
@@ -10,7 +10,7 @@ export interface DriveAccess {
   reason?: string;
 }
 
-const demoEmails = new Set(demoUsers.map((user) => user.email));
+const demoEmails = new Set([...demoUsers.map((user) => user.email), ...retiredDemoEmails]);
 
 /**
  * The demo passwords are public, so demo accounts are kept out of the hospital's Drive unless explicitly

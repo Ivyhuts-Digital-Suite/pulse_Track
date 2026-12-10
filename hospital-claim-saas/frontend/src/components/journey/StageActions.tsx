@@ -129,16 +129,23 @@ function claimPrefill(detail: JourneyDetail, current: Record<string, string>): C
 function HospitalActions({ detail, disabled, canEdit, run, onCreateClaim, current }: ActionProps & { current: Record<string, string> }) {
   const [to, setTo] = useState(detail.suggestedRecipients.hospital);
   const { hospital, draft } = detail.data;
-  const complete = detail.stages[1].state === "COMPLETE";
+  // The claim is confirmed once stages 1 and 2 are both saved, and so verified.
+  const reviewed = detail.stages[0].state === "VERIFIED" && detail.stages[1].state === "COMPLETE";
   return (
     <>
-      {!detail.claimId && (draft || complete) && (
-        <Box title={draft ? "Draft claim from hospital mail" : "Ready to create the claim"} tone="sky">
+      {!detail.claimId && !detail.onHold && (draft || reviewed) && (
+        <Box title={reviewed ? "Stages 1 and 2 are saved" : "Draft claim from hospital mail"} tone={reviewed ? "emerald" : "sky"}>
           {draft && <Facts items={[["Received", formatDateTime(draft.detectedAt)], ["Subject", draft.subject], ["Diagnosis", draft.diagnosis], ["Bill amount", formatAmount(draft.amount)]]} />}
-          <p className="text-[11px] text-slate-600">Check the documents, then create the claim. Nothing is final until you confirm it.</p>
-          {detail.canCreateClaim
-            ? <button type="button" disabled={disabled} onClick={() => onCreateClaim(claimPrefill(detail, current))} className={primaryClass}>Review & Create Claim</button>
-            : <p className="text-[11px] text-amber-700">Front Desk, TPA Desk or Admin staff can create the claim.</p>}
+          {!reviewed
+            ? <p className="text-[11px] text-slate-600">Save stage 1 and stage 2 to verify their documents. The claim can be confirmed after that.</p>
+            : detail.canCreateClaim
+              ? (
+                <>
+                  <p className="text-[11px] text-slate-600">The patient's documents and the hospital's are verified. Confirm the claim to send it on.</p>
+                  <button type="button" disabled={disabled} onClick={() => onCreateClaim(claimPrefill(detail, current))} className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-teal-800 disabled:opacity-50">Confirm & Create Claim →</button>
+                </>
+              )
+              : <p className="text-[11px] text-slate-700">Stages 1 and 2 are saved. The TPA / Insurance Desk will confirm and create the claim.</p>}
         </Box>
       )}
       <Box title="Request to hospital">
@@ -487,7 +494,7 @@ function RequiredDocuments({ detail, stage }: { detail: JourneyDetail; stage: St
         const verified = files.some((file) => file.verified);
         return (
           <li key={kind} className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${verified ? "bg-emerald-50 text-emerald-800" : files.length ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-600"}`}>
-            {fileKindLabels[kind]}: {verified ? "verified" : files.length ? "received, not verified" : "missing"}
+            {fileKindLabels[kind]}: {verified ? "verified" : files.length ? "received" : "missing"}
           </li>
         );
       })}

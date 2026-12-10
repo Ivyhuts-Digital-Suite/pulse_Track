@@ -7,16 +7,10 @@ import { GmailSettings } from "../components/journey/GmailSettings";
 import { useAuth } from "../context/AuthContext";
 import { getStaffDisplayName, mergeStaffAccounts, type StaffAccount } from "../data/demoStaff";
 import { uniqueOptions, wardDepartmentPresets } from "../data/claimOptions";
-import type { UserRole } from "../types";
+import { roleLabels } from "../data/roles";
 
 type ManagedUser = StaffAccount;
 
-const roleLabels: Record<UserRole, string> = {
-  ADMIN: "Admin",
-  FRONT_DESK: "Front Desk",
-  TPA_DESK: "TPA Desk",
-  CLINICAL: "Clinical",
-};
 
 export function SettingsPage() {
   const { user } = useAuth();

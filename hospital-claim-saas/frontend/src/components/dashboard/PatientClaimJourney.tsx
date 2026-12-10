@@ -2,6 +2,7 @@ import { useState } from "react";
 import { MessageCircle, RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
+import { roleLabels } from "../../data/roles";
 import type { UserRole } from "../../types";
 import type { ClaimPrefill, JourneySummary, StageNumber } from "../../types/journey";
 import { JourneyPath } from "../journey/JourneyPath";
@@ -10,12 +11,7 @@ import { StageDetailModal } from "../journey/StageDetailModal";
 import { UnreadWarnings } from "../journey/UnreadWarnings";
 import { useJourneys } from "../journey/useJourneys";
 
-const departmentLabels: Record<UserRole, string> = {
-  ADMIN: "Admin",
-  FRONT_DESK: "Front Desk",
-  CLINICAL: "Clinical",
-  TPA_DESK: "TPA Desk",
-};
+const waitingLabels = { HOSPITAL: "Waiting on hospital", INSURER: "Waiting on insurer" } as const;
 
 const taskClass = "inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full bg-teal-600 px-2.5 py-1 text-[10px] font-semibold text-white shadow-sm transition hover:bg-teal-700";
 
@@ -46,9 +42,17 @@ function JourneyCard({ journey, onOpen }: { journey: JourneySummary; onOpen: (st
               <MessageCircle size={12} /> {journey.unreadChatCount}
             </span>
           )}
-          {journey.pendingDepartment && <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-600">{departmentLabels[journey.pendingDepartment]}</span>}
-          <span className={`max-w-xs text-[11px] leading-tight ${journey.isMyTurn ? "font-semibold text-slate-800" : "text-slate-500"}`}>{journey.statusLabel}</span>
-          <button type="button" onClick={() => onOpen(journey.currentStage)} className={taskClass}>{journey.isMyTurn ? "Do Your Task →" : "Go to Task →"}</button>
+          {journey.onHold
+            ? <span className="rounded-full bg-slate-200 px-2.5 py-1 text-[10px] font-semibold text-slate-800" title={journey.holdReason ?? undefined}>On hold: {journey.holdReason}</span>
+            : journey.isMyTurn
+            ? <span className="rounded-full bg-teal-600 px-2.5 py-1 text-[10px] font-semibold text-white">Your action</span>
+            : journey.waitingOn
+              ? <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-semibold text-amber-900">{waitingLabels[journey.waitingOn]}</span>
+              : journey.pendingDepartment && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-medium text-slate-600">Task pending at {roleLabels[journey.pendingDepartment]}</span>}
+          {!journey.waitingOn && !journey.onHold && <span className={`max-w-xs text-[11px] leading-tight ${journey.isMyTurn ? "font-semibold text-slate-800" : "text-slate-500"}`}>{journey.task}</span>}
+          {journey.isMyTurn
+            ? <button type="button" onClick={() => onOpen(journey.currentStage)} className={taskClass}>Go to task →</button>
+            : <button type="button" onClick={() => onOpen(journey.currentStage)} className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[10px] font-semibold text-slate-600 transition hover:bg-slate-50">View →</button>}
         </div>
       </div>
       <JourneyPath stages={journey.stages} currentStage={journey.currentStage} closed={journey.closed} onSelect={onOpen} />
@@ -59,18 +63,20 @@ function JourneyCard({ journey, onOpen }: { journey: JourneySummary; onOpen: (st
 export function PatientClaimJourney({ onStartClaim }: { onStartClaim?: (patientRecordId: string, prefill: ClaimPrefill) => void } = {}) {
   const { user } = useAuth();
   const { journeys, loading, error, lastUpdated, refresh } = useJourneys("active");
-  const [departmentFilter, setDepartmentFilter] = useState<UserRole | "YOUR_ACTION" | "ALL">("ALL");
+  const [departmentFilter, setDepartmentFilter] = useState<UserRole | "YOUR_ACTION" | "WAITING" | "ON_HOLD" | "ALL">("ALL");
   // Held here so the pop-up stays open when a journey leaves the active list.
   const [open, setOpen] = useState<{ journeyId: string; stage: StageNumber } | null>(null);
 
-  const matches = (journey: JourneySummary, key: UserRole | "YOUR_ACTION") =>
-    key === "YOUR_ACTION" ? journey.isMyTurn : journey.pendingDepartment === key;
+  // Journeys only waiting on the hospital or the insurer are nobody's task yet, so they count apart.
+  const matches = (journey: JourneySummary, key: UserRole | "YOUR_ACTION" | "WAITING" | "ON_HOLD") =>
+    key === "YOUR_ACTION" ? journey.isMyTurn : key === "WAITING" ? journey.waitingOn !== null : key === "ON_HOLD" ? journey.onHold : journey.pendingDepartment === key && journey.waitingOn === null;
   const filtered = departmentFilter === "ALL" ? journeys : journeys.filter((journey) => matches(journey, departmentFilter));
-  const cards: Array<{ key: "YOUR_ACTION" | UserRole; title: string }> = [
-    { key: "YOUR_ACTION", title: `Your Action (${departmentLabels[user?.role ?? "ADMIN"]})` },
-    { key: "FRONT_DESK", title: "Patient / Front Desk" },
-    { key: "CLINICAL", title: "Clinical Team / EHR" },
-    { key: "TPA_DESK", title: "Insurance / TPA Desk" },
+  const cards: Array<{ key: "YOUR_ACTION" | "WAITING" | "ON_HOLD" | UserRole; title: string }> = [
+    { key: "YOUR_ACTION", title: `Your Action (${roleLabels[user?.role ?? "ADMIN"]})` },
+    { key: "CLINICAL", title: "Clinical Team" },
+    { key: "TPA_DESK", title: "TPA / Insurance Desk" },
+    { key: "WAITING", title: "Waiting on hospital / insurer" },
+    { key: "ON_HOLD", title: "On hold" },
   ];
 
   return (
@@ -98,7 +104,7 @@ export function PatientClaimJourney({ onStartClaim }: { onStartClaim?: (patientR
             <button type="button" onClick={() => setDepartmentFilter("ALL")} className="rounded-full border border-teal-600 bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 hover:bg-teal-600 hover:text-white">All Tasks</button>
           )}
         </div>
-        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
           {cards.map((card) => {
             const items = journeys.filter((journey) => matches(journey, card.key));
             const isActive = departmentFilter === card.key;

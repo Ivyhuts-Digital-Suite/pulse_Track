@@ -10,6 +10,8 @@ import { isIdName } from "../../lib/ocr/patientDetails";
 import { decisionOptions, type DetailField } from "../../data/stageFields";
 import { compressImage } from "../../lib/ocr/imagePrep";
 import { fileKindLabels, stageTitles, type ClaimPrefill, type FileKind, type JourneyDetail, type JourneyFile, type StageNumber, type SyncResult } from "../../types/journey";
+import { documentLabels, fieldWarnings, missingFor } from "../../lib/fieldChecks";
+import { stageSources } from "../../lib/ocr/stageMerge";
 import { extractJourney, readDocument, type ExtractionReport } from "./autoExtract";
 import { EmailThread } from "./EmailThread";
 import { JourneyPath } from "./JourneyPath";
@@ -25,8 +27,8 @@ const progressLabels: Record<Exclude<Busy, "">, string> = {
   working: "Working…",
 };
 
-function DetailInput({ field, value, auto, disabled, onChange }: { field: DetailField; value: string; auto: boolean; disabled: boolean; onChange: (value: string) => void }) {
-  const shared = { value, disabled, className: inputClass };
+function DetailInput({ field, value, auto, source, warning, disabled, onChange }: { field: DetailField; value: string; auto: boolean; source?: string; warning?: string; disabled: boolean; onChange: (value: string) => void }) {
+  const shared = { value, disabled, className: `${inputClass} ${warning ? "!border-amber-400 !bg-amber-50/50 focus:!ring-amber-300/40" : ""}` };
   return (
     <div className={field.kind === "textarea" ? "sm:col-span-2" : ""}>
     <label className="block text-xs font-medium text-slate-700">
@@ -42,7 +44,9 @@ function DetailInput({ field, value, auto, disabled, onChange }: { field: Detail
         <input {...shared} type={field.kind === "date" ? "date" : "text"} inputMode={field.kind === "amount" ? "decimal" : undefined} maxLength={200} onChange={(event) => onChange(event.target.value)} />
       )}
     </label>
-    {auto && <p className="mt-0.5 text-[11px] text-sky-700">Filled from the documents · check, then save</p>}
+    {warning
+      ? <p className="mt-0.5 text-[11px] font-medium text-amber-700">Verify extracted value — {warning}</p>
+      : auto && <p className="mt-0.5 text-[11px] text-sky-700">{source ? `Filled from ${source}` : "Filled from the documents"} · check, then save</p>}
     </div>
   );
 }
@@ -88,6 +92,8 @@ export function StageDetailModal({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [fullPreview, setFullPreview] = useState(false);
+  /** The reason being typed to reject or hold the journey; null while that panel is closed. */
+  const [review, setReview] = useState<{ reason: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const replacingRef = useRef<JourneyFile | null>(null);
   const base = `/journeys/${journeyId}`;
@@ -160,6 +166,25 @@ export function StageDetailModal({
   const isPdf = needsFrame(preview?.type ?? current?.mimeType ?? "");
   const kind = uploadKind || (detail ? nextKind(detail, stage) : stageSettings[stage].kinds[0]);
 
+  // Stages 1 and 2 are saved to verify them, so they need their documents and details first.
+  const reviewing = stage <= 2;
+  const missing = detail && reviewing ? missingFor(stage, detail, fields) : { documents: [], fields: [] };
+  const warnings = detail ? fieldWarnings(stage, fields, detail) : {};
+  const sources = detail ? stageSources(detail)[stage] : {};
+  const verifiedStage = detail ? (stage === 1 ? detail.stages[0].state === "VERIFIED" : stage === 2 ? detail.stages[1].state === "COMPLETE" : false) : false;
+  const stopped = Boolean(detail?.onHold || detail?.closed);
+  const nothingToSave = !dirty && unconfirmed.length === 0;
+  const incomplete = missing.documents.length > 0 || missing.fields.length > 0;
+  const saveBlocked = stopped || (reviewing ? incomplete || (verifiedStage && nothingToSave) : nothingToSave);
+  const saveNote = !reviewing || !detail ? ""
+    : missing.documents.length ? `Missing required document: ${missing.documents.join(", ")}`
+      : missing.fields.length ? `Missing required details: ${missing.fields.join(", ")}`
+        : detail.onHold ? "On hold. Resume the journey to save."
+          : verifiedStage && nothingToSave ? "Verified. Nothing to save." : "";
+  /** Rejecting or holding is possible until the claim goes to the insurer, by those who can act on the step. */
+  const canReview = reviewing && Boolean(detail) && detail!.insurerState === "NOT_SUBMITTED" && !detail!.closed && detail!.currentStage <= 2 && detail!.editableStages.includes(detail!.currentStage);
+  const labels = documentLabels(files);
+
   const confirmDiscard = useCallback(() => !dirty || window.confirm("Discard the unsaved details on this stage?"), [dirty]);
 
   const close = useCallback(() => {
@@ -180,6 +205,7 @@ export function StageDetailModal({
   function chooseStage(next: StageNumber): void {
     if (next === stage || working || !confirmDiscard()) return;
     setStage(next);
+    setReview(null);
     setSelectedId("");
     setEdited(null);
     setUploadKind("");
@@ -295,9 +321,39 @@ export function StageDetailModal({
 
   async function save(event: FormEvent): Promise<void> {
     event.preventDefault();
-    if (await change(() => axiosClient.put<JourneyDetail>(`${base}/stages/${stage}/fields`, { fields, edited: Object.keys(edited ?? {}) }), "Saved. This stage has been updated.", "The details could not be saved.", "saving")) {
+    setError("");
+    setNotice("");
+    setBusy("saving");
+    try {
+      const { data } = await axiosClient.put<JourneyDetail>(`${base}/stages/${stage}/fields`, { fields, edited: Object.keys(edited ?? {}) });
+      setDetail(data);
       setEdited(null);
+      window.dispatchEvent(new CustomEvent("claims-updated"));
+      if (stage === 1 && data.stages[0].state === "VERIFIED") {
+        // On to the hospital's documents, without having to open the next stage.
+        setStage(2);
+        setSelectedId("");
+        setUploadKind("");
+        setNotice("Stage 1 saved and its documents verified. This is stage 2: the hospital's documents.");
+      } else if (stage === 2 && data.stages[1].state === "COMPLETE") {
+        setNotice(data.stages[0].state === "VERIFIED"
+          ? "Stage 2 saved and its documents verified. Stages 1 and 2 are done."
+          : "Stage 2 saved and its documents verified. Save stage 1 as well to confirm the claim.");
+      } else {
+        setNotice("Saved. This stage has been updated.");
+      }
+    } catch (failure) {
+      setError(errorMessage(failure, "The details could not be saved."));
+    } finally {
+      setBusy("");
     }
+  }
+
+  /** Puts the journey on hold, or closes it, with the reviewer's reason. */
+  async function stop(action: "holdJourney" | "rejectJourney"): Promise<void> {
+    if (!review) return;
+    if (action === "rejectJourney" && !window.confirm("Reject this journey? It is closed for good and nobody is emailed.")) return;
+    if (await runAction(action, { reason: review.reason.trim() }, action === "holdJourney" ? "The journey is on hold." : "The journey was rejected at review.")) setReview(null);
   }
 
   async function remove(): Promise<void> {
@@ -359,7 +415,7 @@ export function StageDetailModal({
                   {files.map((file) => (
                     <li key={file._id}>
                       <button type="button" onClick={() => setSelectedId(file._id)} aria-pressed={file._id === current?._id} className={`${pillClass} ${file._id === current?._id ? "!border-teal-700 !bg-teal-50 !text-teal-800" : ""}`}>
-                        {file.verified && <CheckCircle2 size={12} className="text-emerald-700" />}{fileKindLabels[file.kind]}
+                        {file.verified && <CheckCircle2 size={12} className="text-emerald-700" />}{labels.get(file._id)}
                       </button>
                     </li>
                   ))}
@@ -381,7 +437,7 @@ export function StageDetailModal({
                       <img src={previewUrl} alt={current.originalName} className="max-h-64 w-full rounded-md object-contain" />
                     )}
                   </div>
-                  <p className="mt-2 flex items-center gap-1.5 break-all text-xs text-slate-600"><FileText size={13} className="shrink-0" /> {current.originalName}</p>
+                  <p className="mt-2 flex items-center gap-1.5 break-all text-xs text-slate-600"><FileText size={13} className="shrink-0" /> {current.originalName}{current.verified && <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">Verified</span>}</p>
                   <p className="mt-0.5 text-[11px] text-slate-400">{fileKindLabels[current.kind]} · {current.uploadedBy ? `${current.uploadedBy} · ` : ""}{new Date(current.uploadedAt).toLocaleString()}</p>
                   {current.storage === "DRIVE" && (
                     <p className="mt-1 text-[11px] text-slate-500">
@@ -393,9 +449,12 @@ export function StageDetailModal({
                     <button type="button" disabled={!previewUrl} onClick={() => setFullPreview(true)} className={pillClass}><Eye size={14} /> Preview Full Document</button>
                     {canEdit && !current.hidden && (
                       <>
+                        {/* Stages 1 and 2 are verified by saving them. */}
+                        {stage > 2 && (
                         <button type="button" disabled={working || !current.stored} onClick={() => void change(() => axiosClient.patch<JourneyDetail>(`${base}/files/${current._id}`, { verified: !current.verified }), current.verified ? "Verification removed." : "Document verified.", "The document could not be updated.")} className={`${pillClass} ${current.verified ? "!border-emerald-300 !bg-emerald-50 !text-emerald-800" : "!border-teal-600 !text-teal-800"}`}>
                           <CheckCircle2 size={14} /> {current.verified ? "Verified (undo)" : "Mark Verified"}
                         </button>
+                        )}
                         <button type="button" disabled={working} onClick={() => chooseFile(current)} className={pillClass}>Replace</button>
                         <button type="button" disabled={working} onClick={() => void remove()} className={`${pillClass} !border-rose-300 !text-rose-700 hover:!bg-rose-50`}>Remove</button>
                         <button type="button" disabled={working || !previewable} onClick={() => void extractExisting()} className={pillClass}>Extract details</button>
@@ -433,6 +492,17 @@ export function StageDetailModal({
               {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</p>}
               {!canEdit && <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">View only for your role.</p>}
 
+              {detail.onHold && detail.data.hold && (
+                <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-300 bg-slate-100 p-3 text-xs text-slate-800">
+                  <span><span className="font-semibold">On hold:</span> {detail.data.hold.reason} <span className="text-slate-500">· {detail.data.hold.by}, {new Date(detail.data.hold.at).toLocaleString()}</span></span>
+                  {detail.editableStages.includes(detail.data.hold.stage ?? detail.currentStage) && <button type="button" disabled={working} onClick={() => void runAction("resumeJourney", {}, "The journey was resumed.")} className={secondaryClass}>Resume</button>}
+                </div>
+              )}
+              {detail.data.rejection && (
+                <div role="status" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+                  <span className="font-semibold">Rejected at review:</span> {detail.data.rejection.reason} <span className="text-rose-700">· {detail.data.rejection.by}, {new Date(detail.data.rejection.at).toLocaleString()}</span>
+                </div>
+              )}
               <StageActions
                 key={`${stage}-${detail.data.insurer?.state ?? ""}`}
                 stage={stage}
@@ -454,7 +524,7 @@ export function StageDetailModal({
                 {stage > 2 && <p className="text-[11px] text-slate-500">Reference details read from the documents. Saving them does not change the claim status; use the action above for that.</p>}
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   {stageFields(stage).map((field) => (
-                    <DetailInput key={field.key} field={field} value={fields[field.key] ?? ""} auto={unconfirmed.includes(field.key)} disabled={!canEdit || working} onChange={(value) => { setEdited((previous) => ({ ...previous, [field.key]: value })); setNotice(""); }} />
+                    <DetailInput key={field.key} field={field} value={fields[field.key] ?? ""} auto={unconfirmed.includes(field.key)} source={sources[field.key] && saved[field.key] === fields[field.key] ? sources[field.key] : undefined} warning={warnings[field.key]} disabled={!canEdit || working} onChange={(value) => { setEdited((previous) => ({ ...previous, [field.key]: value })); setNotice(""); }} />
                   ))}
                 </div>
                 {current && (
@@ -464,9 +534,26 @@ export function StageDetailModal({
                   </details>
                 )}
                 {canEdit && (
-                  <div className="flex justify-end gap-2">
-                    {dirty && <button type="button" disabled={working} onClick={() => setEdited(null)} className={secondaryClass}>Discard</button>}
-                    <button type="submit" disabled={working || (!dirty && unconfirmed.length === 0)} className={primaryClass}>Save & Update Stage</button>
+                  <div className="space-y-2">
+                    {review && (
+                      <div className="rounded-lg border border-slate-300 bg-slate-50 p-3">
+                        <label className="block text-xs font-medium text-slate-700">
+                          <span className="mb-1 block">Reason</span>
+                          <textarea aria-label="Reason for rejecting or holding" rows={2} maxLength={500} value={review.reason} onChange={(event) => setReview({ reason: event.target.value })} placeholder="What is wrong, or what is being waited for?" className={inputClass} />
+                        </label>
+                        <div className="mt-2 flex flex-wrap justify-end gap-2">
+                          <button type="button" disabled={working} onClick={() => setReview(null)} className={secondaryClass}>Cancel</button>
+                          <button type="button" disabled={working || review.reason.trim().length < 3} onClick={() => void stop("holdJourney")} className={secondaryClass}>Put on Hold</button>
+                          <button type="button" disabled={working || review.reason.trim().length < 3} onClick={() => void stop("rejectJourney")} className="inline-flex items-center gap-1.5 rounded-lg bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-50">Reject Journey</button>
+                        </div>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      {saveNote && <p role={incomplete ? "alert" : "status"} className={`mr-auto text-xs ${incomplete ? "font-medium text-amber-800" : "text-slate-500"}`}>{saveNote}</p>}
+                      {canReview && !review && <button type="button" disabled={working} onClick={() => setReview({ reason: "" })} className={secondaryClass}>Reject / Hold</button>}
+                      {dirty && <button type="button" disabled={working} onClick={() => setEdited(null)} className={secondaryClass}>Discard</button>}
+                      <button type="submit" disabled={working || saveBlocked} className={primaryClass}>Save & Update Stage</button>
+                    </div>
                   </div>
                 )}
               </form>

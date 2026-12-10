@@ -1,6 +1,6 @@
 import { env } from "../../config/env";
 import type { AuthenticatedUser } from "../../middleware/auth.middleware";
-import { demoUsers } from "../../services/demoSeed.service";
+import { demoUsers, retiredDemoEmails } from "../../services/demoSeed.service";
 import { isGmailConfigured } from "./gmail.client";
 
 export interface GmailAccess {
@@ -10,7 +10,7 @@ export interface GmailAccess {
   reason?: string;
 }
 
-const demoEmails = new Set(demoUsers.map((user) => user.email));
+const demoEmails = new Set([...demoUsers.map((user) => user.email), ...retiredDemoEmails]);
 
 /**
  * The demo passwords are public, so demo accounts are kept out of the mailbox unless explicitly allowed.

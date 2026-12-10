@@ -4,9 +4,10 @@ import { newId } from "../repositories/shared";
 import { UserRole } from "../types/workflow.types";
 
 export const demoPassword = "Password@123";
+/** Demo logins that no longer have a seed. Their passwords are public too, so they stay out of the mailbox and Drive. */
+export const retiredDemoEmails = ["frontdesk@hospital.com"];
 export const demoUsers = [
   { name: "Hospital Admin", email: "admin@hospital.com", role: UserRole.ADMIN, department: "Administration" },
-  { name: "Front Desk User", email: "frontdesk@hospital.com", role: UserRole.FRONT_DESK, department: "Front Desk / Admissions" },
   { name: "Clinical User", email: "clinical@hospital.com", role: UserRole.CLINICAL, department: "General Surgery" },
   { name: "TPA Desk User", email: "tpa@hospital.com", role: UserRole.TPA_DESK, department: "TPA & Insurance Cell" },
 ];

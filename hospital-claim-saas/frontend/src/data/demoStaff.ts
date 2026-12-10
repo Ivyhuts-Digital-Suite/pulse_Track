@@ -14,15 +14,6 @@ export interface StaffAccount {
 
 export const demoStaffAccounts: StaffAccount[] = [
   {
-    _id: "demo-front-desk",
-    name: "Front Desk User",
-    email: "frontdesk@hospital.com",
-    role: "FRONT_DESK",
-    department: "Front Desk / Admissions",
-    status: "ACTIVE",
-    isActive: true,
-  },
-  {
     _id: "demo-tpa-desk",
     name: "TPA Desk User",
     email: "tpa@hospital.com",
@@ -51,6 +42,7 @@ export const demoStaffAccounts: StaffAccount[] = [
   },
 ];
 
+// The Front Desk login was retired but still exists, as a TPA / Insurance Desk account, and still has a public password.
 const demoAccountEmails = new Set([
   "frontdesk@hospital.com",
   "clinical@hospital.com",

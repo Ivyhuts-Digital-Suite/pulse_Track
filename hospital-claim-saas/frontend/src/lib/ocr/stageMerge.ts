@@ -38,7 +38,17 @@ function read(file: JourneyFile, stage: StageNumber): Record<string, string> {
 
 /** @param first A document whose details win, for when the operator asks for it to be read again. */
 export function stageValues(detail: JourneyDetail, first?: string): Record<StageNumber, Record<string, string>> {
+  return merge(detail, first).values;
+}
+
+/** The name of the document each detail was read from, by stage. */
+export function stageSources(detail: JourneyDetail): Record<StageNumber, Record<string, string>> {
+  return merge(detail).sources;
+}
+
+function merge(detail: JourneyDetail, first?: string): { values: Record<StageNumber, Record<string, string>>; sources: Record<StageNumber, Record<string, string>> } {
   const result = {} as Record<StageNumber, Record<string, string>>;
+  const origins = {} as Record<StageNumber, Record<string, string>>;
   const unchecked = new Set(detail.emails.filter((email) => email.provisional).map((email) => email._id));
   for (const stage of stages) {
     const sources = [stage, ...earlierSources[stage] ?? []];
@@ -48,14 +58,19 @@ export function stageValues(detail: JourneyDetail, first?: string): Record<Stage
       .sort((a, b) => sources.indexOf(a.stage) - sources.indexOf(b.stage) || b.uploadedAt.localeCompare(a.uploadedAt))
       .map((file) => ({ file, values: read(file, stage) }));
     const values: Record<string, string> = {};
+    const names: Record<string, string> = {};
     for (const key of stageSettings[stage].fieldKeys) {
       const kinds = preferredKinds(stage, key);
       const rank = (file: JourneyFile): number => file._id === first ? -1 : kinds.includes(file.kind) ? kinds.indexOf(file.kind) : kinds.length;
       const best = documents.filter((item) => item.values[key]).sort((a, b) => rank(a.file) - rank(b.file))[0];
-      if (best) values[key] = best.values[key];
+      if (best) {
+        values[key] = best.values[key];
+        names[key] = best.file.originalName;
+      }
     }
     if (stage === 1 && documents.length > 0 && !values.patientName && detail.patientName !== "Unknown patient") values.patientName = detail.patientName;
     result[stage] = values;
+    origins[stage] = names;
   }
-  return result;
+  return { values: result, sources: origins };
 }
