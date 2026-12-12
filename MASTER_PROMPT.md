@@ -1,0 +1,1367 @@
+# Master Prompt Log
+
+## Phase 1: Foundation (Copilot)
+
+### 1. Initial SaaS Architecture and Project Skeleton — November 27, 2026
+Established the multi-tenant hospital insurance and cashless-claims application using React, TypeScript, Vite, Tailwind, Express, MongoDB, and JWT authentication. Defined the backend and frontend structure, tenant-aware authentication and role checks, claim and audit models, seven workflow stages, and the core authentication, claims, chat, audit, dashboard, and settings modules.
+
+### 2. Seed Data and Role-Specific Workflow Forms — November 27, 2026
+Added idempotent hospital and demo-user seeding, structured claim data for all seven stages, and server-side role permissions for stage transitions. Built stage-specific forms, read-only summaries of completed stages, and quick-fill demo login controls.
+
+### 3. Documents, Case Chat, and Claims Search — November 27, 2026
+Added claim document upload and deletion with tenant scoping and audit events, plus a document vault for browsing and downloading files. Enhanced case chat with polling and read receipts, and added claim search, stage filters, and dashboard links to filtered claim lists.
+
+### 4. Unified Local Development Commands — November 27, 2026
+Configured the application root to run the backend and frontend together with one development command, with shared seed and build scripts and a Vite API proxy for local development.
+
+### 5. Claim Creation Workflow — November 27, 2026
+Built a role-gated “New Claim” flow with a claim-entry modal, required patient, admission, insurer, policy, diagnosis, and estimate details, and submission through the claims API. Also requested realistic sample claims in the seed data.
+
+### 6. Role-Aware Patient Claim Journey — November 27, 2026
+Added a tenant-scoped dashboard journey endpoint and role-aware patient claim progress cards. The journey summarizes workflow steps, pending department and action, claim details, and unread chat counts to direct staff to their next action.
+
+### 7. Completed Claims History — November 27, 2026
+Separated active claims from settled or closed claims and added a completed-claims history view. Included settlement details and a read-only view of the completed journey.
+
+### 8. Role-Aware Authentication and Onboarding — November 27, 2026
+Expanded authentication with self-registration, staff roles and departments, account approval states, and admin approval workflows. Added the corresponding onboarding and role-aware login experience while retaining active seeded demo accounts.
+
+### 9. Workflow Data Carry-Forward and Autocomplete — November 28, 2026
+Applied automatic carry-forward of patient, claim, and earlier-stage data into later workflow steps and summaries, reducing duplicate entry. Requested consistent searchable autocomplete controls for suitable workflow and claim fields.
+
+### 10. Registered Patient Queue and Pre-Filled Claims — November 28, 2026
+Added a registered-patient list alongside claims, with search and patient verification details. Enabled staff to start a claim from a patient row and prefill patient identity and demographic fields in the claim form.
+
+### 11. One-Way Stage Progression and Journey Synchronization — November 28, 2026
+Defined one-way completion across the seven claim stages: patient registration completes the first stage, completed stages become read-only, duplicate submissions are prevented, and successful actions advance the current stage and keep the three-track journey in sync.
+
+### 12. Patient-Only Registration and Aadhaar-Based UHID — November 29, 2026
+Separated patient registration from claim creation so registration saves a patient record independently and refreshes the relevant lists. Extended Aadhaar OCR registration to extract and populate the 12-digit Aadhaar number as the editable patient UHID, while excluding VID and enrolment numbers.
+
+## Phase 2: Feature & UX Iterations (Claude Code)
+
+Each entry condenses the prompt and what changed. Dates are in IST. Numbering continues from Phase 1.
+
+### 13. Vercel Deployment Fixes — December 3, 2026
+Prompt: fix the failing Vercel builds and sign-in, then push and make sure it runs. Changed: set the framework override and API rewrite, installed build tools even in production mode, moved uploads to the temp directory on Vercel, and fixed API module import paths.
+
+### 14. Move from MongoDB to Neon Postgres — December 3, 2026
+Prompt: switch the database to Neon using the supplied connection string (kept out of the repository). Changed: replaced Mongoose with `pg` repositories and automatic schema creation, read `DATABASE_URL`, and copied the existing records.
+
+### 15. New Journey Maps — December 3, 2026
+Prompt: create new web journey maps, then keep only insurance, claim and denial tracking and make the two tracks logical rather than duplicated. Changed: rebuilt the map, cut it to the Hospital TPA Desk and Insurer / TPA tracks, and aligned each insurer action with the hospital step it answers.
+
+### 16. Per-Step Upload Fallback — December 3, 2026
+Prompt: give every step an upload button for when nothing else works. Changed: added per-step document uploads on both tracks, stored in the database with a 4 MB limit.
+
+### 17. Local Development Connection — December 3, 2026
+Prompt: make frontend and backend work together on localhost without affecting production. Changed: pointed the Vite `/api` proxy and backend default at port 5000 and added `dev:backend` and `dev:frontend` scripts.
+
+### 18. Clickable Stage Pop-up and Aadhaar OCR — December 3, 2026
+Prompt: replace per-step upload buttons with clickable stages that open a side-by-side document and fields pop-up, and fix Aadhaar name, number and address reading. Changed: added the stage detail modal with stage-specific fields and automatic OCR, large-photo compression and a two-pass Aadhaar reader that keeps the full ID number.
+
+### 19. Remove a Stage Document — December 3, 2026
+Prompt: let staff unlink a wrongly attached document. Changed: added a `Remove` button that detaches the file, clears the details read from it and keeps it in the claim's document vault.
+
+### 20. Universal OCR Cleanup — December 3, 2026
+Prompt: make OCR work on any Indian ID card or claim document. Changed: added confidence-based noise filtering, care-of prefix and name clean-up, a more tolerant ID number pass and cleaner address capture.
+
+### 21. Six-Stage Journey and Gmail Integration — December 3, 2026
+Prompt: replace the two-track journey with six clickable stages (Patient Documentation, Hospital Docs, Insurer Reply, Claim, Denial, Collect) and integrate the Gmail API. Changed: added the journey state machine across all screens, Gmail sync, matching and sending, operator-triggered insurer and patient emails, and masked government IDs in outbound mail.
+
+### 22. Google Drive Document Storage — December 3, 2026
+Prompt: store and open documents through Google Drive, with credentials in `.env`. Changed: added Drive storage with a folder per patient journey, in-app preview and download, `Open in Drive`, and migration of earlier documents.
+
+### 23. Automatic Gmail Sync and Patients from Email — December 3, 2026
+Prompt: show emailed documents on the dashboard in near real time and create new patients from them, keeping `Register New Patient`. Changed: unknown senders now appear as unmatched mail, sync runs automatically, and patient details are read from the attachments.
+
+### 24. Pre-load the Email Attachment at Registration — December 3, 2026
+Prompt: show the emailed document in the registration form instead of an empty upload box. Changed: the form previews the attachment with replace and remove options and files the email's documents on Stage 1.
+
+### 25. Stage 1 Auto-Fill and Returning Patients — December 3, 2026
+Prompt: fill all Stage 1 fields and prevent duplicate patients. Changed: more name and sum-insured labels are recognised, the 12-digit ID is checked first for duplicates, and returning patients keep one profile with a new journey per episode.
+
+### 26. Review-First Registration — December 4, 2026
+Prompt: hold new senders' documents for review instead of registering them automatically. Changed: the registration form shows each attachment beside editable patient and policy fields and saves only on `Register Patient`.
+
+### 27. Registration Safety Fixes — December 4, 2026
+Prompt: close the gaps found in the email intake flow. Changed: the form and email row lock while saving, filed emails leave the list, preview failures can be retried, "Aadhar" and "Adhar" count as government ID, duplicate IDs are checked as typed, filing errors are reported, and later mail from a known sender waits for review.
+
+### 28. Automatic Patient Emails and Hospital Request Privacy — December 4, 2026
+Prompt: email patients on approval, settlement and rejection, and confirm before mailing the hospital. Changed: added those notices and the confirmation, kept the government ID masked to the hospital, and kept the ID card attached by default (with an opt-out) on the insurer submission.
+
+### 29. Automatic OCR on Every Stage — December 4, 2026
+Prompt: read all attachments on every stage without clicking, and keep the navigation fixed. Changed: emailed and uploaded files are read automatically, several files can be uploaded at once, and staff edits are never overwritten.
+
+### 30. Support All Common File Types — December 4, 2026
+Prompt: scan every supported document and image type automatically. Changed: added GIF, BMP, HEIC and DOCX handling, server-side shrinking of large emailed photos, and visible reasons for unsupported or extra attachments.
+
+### 31. Safe Filing of Untagged Emails — December 4, 2026
+Prompt: file `(no subject)` mail from known hospital and insurer contacts without mixing up patients. Changed: matching by name, ID or policy number, filing when only one active claim fits, holding ambiguous mail with a reason, and tests for each case.
+
+### 32. Restore Sidebar and Top Bar Layout — December 4, 2026
+Prompt: go back to a fixed left sidebar plus a fixed top header instead of one combined bar. Changed: restored the two-part sticky layout, with a compact strip on narrow screens.
+
+### 33. Role Cleanup and Task Ownership — December 9, 2026
+Prompt: remove the `Front Desk` role and show each user whether a task is theirs. Changed: kept Admin, Clinical Team and TPA / Insurance Desk, migrated the old account, and added `Your action`, `Task pending at ...` and waiting states with matching Overview counts.
+
+### 34. Review Workflow and Confirmed-Claims List — December 9, 2026
+Prompt: verify documents on save, add hold and reject, and list only confirmed claims. Changed: `Save & Update Stage` verifies documents and advances, missing items and doubtful values are highlighted, Hold and Reject were added, the Claims page shows confirmed claims only, and duplicate documents are numbered with source filenames on fields.
+
+### 35. Restrict Resume on a Stage 1 Hold — December 10, 2026
+Prompt: only TPA / Insurance Desk and Admin may resume a Stage 1 hold, then test, commit and push. Changed: enforced the restriction and pushed it with the review workflow as `58a957c`.
+
+### 36. Admin Action Labels and Email-Sent Toast — December 10, 2026
+Prompt: show Admin whose task is pending and confirm each sent email. Changed: Admin sees `Task pending at ...` with `Do it on your own`, and every successful outgoing email shows an auto-dismissing card with recipient and purpose.
+
+### 37. Gmail and Drive Access for Demo Accounts — December 10, 2026
+Prompt: let demo logins use Gmail and Drive during testing. Changed: access is on by default unless `ALLOW_DEMO_GOOGLE=false`.
+
+### 38. Single `Insurer / TPA` Field — December 10, 2026
+Prompt: remove the duplicate `TPA Name` dropdown and the old Front Desk account. Changed: one auto-filled field, no staff names in suggestions, and `frontdesk@hospital.com` deactivated without deleting its history.
+
+### 39. Clearer Email Actions and Stage 3 — December 10, 2026
+Prompt: hide premature stage details before submission and label every button that sends mail. Changed: the Stage 3 details card stays hidden until the claim is submitted, and sending buttons start with `Send Email & ...`.
+
+### 40. No Send Pop-ups and Direct Document Preview — December 10, 2026
+Prompt: remove browser confirmations on send buttons and preview documents directly. Changed: sending is immediate, and the Documents list has `Preview`, which opens a viewer rather than the stage form.
+
+### 41. Multi-Document Viewer and Read-Only Mailbox — December 10, 2026
+Prompt: step through documents with Previous and Next everywhere, and add a Mailbox below Settings for Admin and TPA / Insurance Desk. Changed: one shared viewer with file name, type, position and arrow keys; a Mailbox with Received and Sent tabs, sync, claim links and attachments; and mobile navigation resized to fit it.
+
+> Entries 36–41 were not yet committed when this log was written.
+
+### 42. Role-Filtered Mailbox for the Clinical Team — December 10, 2026
+**Prompt (verbatim):**
+
+````text
+Check the current codebase first: if the `Clinical Team` role does NOT yet have access to a role-filtered `Mailbox` view below `Settings`, implement it directly without asking for confirmation (do NOT commit or push to GitHub yet, and keep all existing Gmail sync, OCR matching, email routing, and stage workflow logic untouched):
+
+1. **Enable Role-Filtered `Mailbox` Access for `Clinical Team`:**
+   - Make the **`Mailbox`** navigation item (below `Settings`) visible and accessible to the **`Clinical Team`** role in addition to **`Admin`** and **`TPA / Insurance Desk`**.
+   - **Role-based email filtering:**
+     - **`Admin` & `TPA / Insurance Desk`:** Continue seeing all workspace `Received` and `Sent` emails.
+     - **`Clinical Team`:** Show only **Hospital / Clinical-relevant emails** (e.g., Stage 2 document/records requests sent to Hospital / Clinical team, medical/clinical queries from insurers, and replies/medical documents sent from the Clinical/Hospital side — hiding unrelated insurer billing, policy-only, or financial settlement emails).
+   - Keep the same clean `Received` and `Sent` tabs, `Check / Sync Emails` button, `Open Claim` link, and read-only email + attachment preview modal.
+
+2. **Log Full Exact Prompt to `MASTER_PROMPT.md` (and Enforce in `CLAUDE.md`):**
+   - If `MASTER_PROMPT.md` exists in the project root, append the **entire, exact, verbatim prompt** (not a shortened or partial summary) along with a brief note of what was implemented.
+   - Also update `CLAUDE.md` (if present) so that every future actionable development prompt is always appended **in full and verbatim** to `MASTER_PROMPT.md`, never summarized or truncated.
+
+Run the existing regression and targeted unit/UI tests to verify all role access rules and existing functionality pass, and stop without committing or pushing so I can test on localhost first.
+````
+
+**Implemented:** the Clinical Team now has the `Mailbox`. The server shows it all mail with Hospital contacts, plus insurer queries that mention medical content; patient mail, unknown senders, outgoing insurer mail and insurer decisions and payments stay with Admin and TPA / Insurance Desk, who see everything. Hidden emails' attachments are refused too. Sync, matching, routing and stage logic are unchanged. Future prompts are logged in full (see `CLAUDE.md`). Not yet committed.
+
+### 43. Local Sign-in HTTP 500 — December 10, 2026
+**Prompt (verbatim):**
+
+````text
+The sign-in service returned HTTP 500. Check the backend logs
+
+PS C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track> npm run dev
+
+> dev
+> npm run dev --prefix hospital-claim-saas
+
+
+> hospital-claim-saas@1.0.0 dev
+> concurrently -n "API,WEB" -c "cyan,magenta" "npm run dev --prefix backend" "npm run dev --prefix frontend"
+
+[API] 
+[API] > hospital-claim-saas-backend@1.0.0 dev
+[API] > tsx watch src/server.ts
+[API] 
+[WEB] 
+[WEB] > hospital-claim-saas-frontend@1.0.0 dev
+[WEB] > vite
+[WEB] 
+[WEB] 
+[WEB]   VITE v6.4.6  ready in 1314 ms
+[WEB] 
+[WEB]   ➜  Local:   http://localhost:5173/
+[WEB]   ➜  Network: use --host to expose
+[API] Failed to start API Error: Connection terminated due to connection timeout
+[API]     at C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\pg-pool\index.js:45:11
+[API]     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[API]     at async transaction (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\config\db.ts:26:18)
+[API]     at async startServer (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\server.ts:7:3) {
+[API]   [cause]: Error: Connection terminated unexpectedly
+[API]       at Connection.<anonymous> (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\pg\lib\client.js:204:73)
+[API]       at Connection.wrapper (node:events:639:12)
+[API]       at Connection.emit (node:events:514:20)
+[API]       at Socket.<anonymous> (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\pg\lib\connection.js:64:12)
+[API]       at Socket.emit (node:events:526:24)
+[API]       at TCP.<anonymous> (node:net:362:12)
+[API] }
+[WEB] 9:24:59 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 9:24:59 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 9:24:59 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 9:24:59 pm [vite] http proxy error: /api/claims
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 9:24:59 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 9:24:59 pm [vite] http proxy error: /api/users/active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 9:24:59 pm [vite] http proxy error: /api/patients
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 9:24:59 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 9:24:59 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 9:24:59 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 9:24:59 pm [vite] http proxy error: /api/claims
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 9:24:59 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 9:24:59 pm [vite] http proxy error: /api/users/active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 9:24:59 pm [vite] http proxy error: /api/patients
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 9:24:59 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 9:24:59 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 9:25:23 pm [vite] http proxy error: /api/auth/departments
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 9:25:23 pm [vite] http proxy error: /api/auth/departments
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 9:25:36 pm [vite] http proxy error: /api/auth/login
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 9:25:47 pm [vite] http proxy error: /api/auth/login
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+
+   fix these errors
+````
+
+**Implemented:** the API had stopped after one database connection attempt timed out at startup, so the web proxy answered with HTTP 500. Local startup now tries five times with growing pauses and allows 30 seconds per connection; Vercel's limit is unchanged. Not yet committed.
+
+### 44. Clean Up Test Data and Verify the Empty State — December 12, 2026
+**Prompt (verbatim, one name redacted):**
+
+````text
+Please safely clean up the existing test patient(s) and their associated claim records from the database, while guaranteeing that the application works cleanly and identically when there are zero active patients/claims (do NOT commit or push to GitHub yet):
+
+1. **Inspect & Verify Empty-State Handling First:**
+   - Check the backend endpoints and frontend views (`Overview`, `Claims`, `Mailbox`, and patient/claim detail routes) to ensure that when the database has **0 patients and 0 claims**, every dashboard metric, list, filter, and sync action renders a clean empty state with zero runtime or null-reference errors.
+
+2. **Safe Targeted Database Cleanup (Existing Test Patients Only):**
+   - Identify the existing test patient record(s) (e.g., `[redacted]` / `CLM-2026-3693A5` and any other test patients in the workspace) along with their linked claims, stage history, document metadata, and patient-specific email links.
+   - **Preserve core workspace data:** Do NOT delete user accounts, roles, hospital/workspace settings, or Google OAuth/Gmail/Drive credentials.
+   - **Prevent accidental re-import on next Gmail sync:** Ensure previously synced test email message IDs remain marked as already processed/dismissed in the sync state (or avoid clearing the processed-message ledger) so clicking `Check / Sync Emails` does NOT recreate the deleted test patients from old Gmail threads.
+   - Show me the exact patient/claim IDs you are removing and confirm once the cleanup is complete and verified on `http://localhost:5173`.
+
+3. **Log Full Exact Prompt to `MASTER_PROMPT.md` (if present):**
+   - If `MASTER_PROMPT.md` exists in the project root, append this **entire, exact, verbatim prompt** along with a brief note of what was cleaned up and verified.
+
+Run the existing unit and regression tests, verify the empty state locally, and stop without committing or pushing.
+````
+
+**Implemented:** checked every list, metric, filter, sync action and unknown-id page for all three roles on an empty workspace, with no errors. Then removed the one test patient with its claim, journey, 7 documents and 18 audit entries in a single checked transaction. Users, settings, contacts and Gmail state were kept, and all 16 processed Gmail messages were kept as blank markers, so a sync does not re-import them. Blank markers are now hidden from the Mailbox. The Drive copies of the documents were not deleted. Not yet committed.
+
+### 45. Gmail invalid_grant Errors in the API Log — December 12, 2026
+**Prompt (verbatim; refresh token, OAuth client ID and Windows username redacted):**
+
+````text
+[API]     config: {
+[API]       retry: true,
+[API]       retryConfig: [Object],
+[API]       method: 'POST',
+[API]       url: URL {},
+[API]       data: [Object],
+[API]       body: [Object],
+[API]       validateStatus: [Function: validateStatus],
+[API]       responseType: 'unknown',
+[API]       errorRedactor: [Function: defaultErrorRedactor],
+[API]       duplex: 'half',
+[API]       headers: Headers {
+[API]         'x-goog-api-client': 'gl-node/26.13.1',
+[API]         'User-Agent': 'google-api-nodejs-client/11.3.4'
+[API]       }
+[API]     },
+[API]     Symbol(Body internals): {
+[API]       body: [Gunzip],
+[API]       stream: [Gunzip],
+[API]       boundary: null,
+[API]       disturbed: true,
+[API]       error: null
+[API]     },
+[API]     Symbol(Response internals): {
+[API]       type: 'default',
+[API]       url: 'https://oauth2.googleapis.com/token',
+[API]       status: 400,
+[API]       statusText: 'Bad Request',
+[API]       headers: [Object],
+[API]       counter: 0,
+[API]       highWaterMark: 16384
+[API]     }
+[API]   },
+[API]   code: 400,
+[API]   status: 400,
+[API]   error: undefined,
+[API]   Symbol(gaxios-gaxios-error): '8.3.3',
+[API]   [cause]: { message: 'invalid_grant', code: 400, status: 'Bad Request' }
+[API] }
+[API] GaxiosError: invalid_grant
+[API]     at Gaxios._request (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\gaxios\src\gaxios.ts:215:15)
+[API]     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[API]     at async OAuth2Client.refreshTokenNoCache (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:831:13)
+[API]     at async OAuth2Client.getRequestMetadataAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:988:11)
+[API]     at async OAuth2Client.requestAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:1122:17)
+[API]     at async createAPIRequestAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\googleapis-common\src\apirequest.ts:391:19)
+[API]     at async Object.search (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.client.ts:153:24)
+[API]     at async readMailbox (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.sync.ts:405:17) {
+[API]   config: {
+[API]     retry: true,
+[API]     retryConfig: {
+[API]       httpMethodsToRetry: [Array],
+[API]       currentRetryAttempt: 0,
+[API]       retry: 3,
+[API]       noResponseRetries: 2,
+[API]       retryDelayMultiplier: 2,
+[API]       timeOfFirstRequest: 1797048774269,
+[API]       totalTimeout: 9007199254740991,
+[API]       maxRetryDelay: 9007199254740991,
+[API]       statusCodesToRetry: [Array]
+[API]     },
+[API]     method: 'POST',
+[API]     url: URL {
+[API]       href: 'https://oauth2.googleapis.com/token',
+[API]       origin: 'https://oauth2.googleapis.com',
+[API]       protocol: 'https:',
+[API]       username: '',
+[API]       password: '',
+[API]       host: 'oauth2.googleapis.com',
+[API]       hostname: 'oauth2.googleapis.com',
+[API]       port: '',
+[API]       pathname: '/token',
+[API]       search: '',
+[API]       searchParams: URLSearchParams {},
+[API]       hash: ''
+[API]     },
+[API]     data: URLSearchParams {
+[API]       'refresh_token' => '[redacted]',
+[API]       'client_id' => '[redacted]',
+[API]       'client_secret' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.',
+[API]       'grant_type' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.' },
+[API]     body: URLSearchParams {
+[API]       'refresh_token' => '[redacted]',
+[API]       'client_id' => '[redacted]',
+[API]       'client_secret' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.',
+[API]       'grant_type' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.' },
+[API]     validateStatus: [Function: validateStatus],
+[API]     responseType: 'unknown',
+[API]     errorRedactor: [Function: defaultErrorRedactor],
+[API]     duplex: 'half',
+[API]     headers: Headers {
+[API]       'x-goog-api-client': 'gl-node/26.13.1',
+[API]       'User-Agent': 'google-api-nodejs-client/11.3.4'
+[API]     }
+[API]   },
+[API]   response: Response {
+[API]     size: 0,
+[API]     data: {
+[API]       error: 'invalid_grant',
+[API]       error_description: 'Token has been expired or revoked.'
+[API]     },
+[API]     config: {
+[API]       retry: true,
+[API]       retryConfig: [Object],
+[API]       method: 'POST',
+[API]       url: URL {},
+[API]       data: [Object],
+[API]       body: [Object],
+[API]       validateStatus: [Function: validateStatus],
+[API]       responseType: 'unknown',
+[API]       errorRedactor: [Function: defaultErrorRedactor],
+[API]       duplex: 'half',
+[API]       headers: Headers {
+[API]         'x-goog-api-client': 'gl-node/26.13.1',
+[API]         'User-Agent': 'google-api-nodejs-client/11.3.4'
+[API]       }
+[API]     },
+[API]     Symbol(Body internals): {
+[API]       body: [Gunzip],
+[API]       stream: [Gunzip],
+[API]       boundary: null,
+[API]       disturbed: true,
+[API]       error: null
+[API]     },
+[API]     Symbol(Response internals): {
+[API]       type: 'default',
+[API]       url: 'https://oauth2.googleapis.com/token',
+[API]       status: 400,
+[API]       statusText: 'Bad Request',
+[API]       headers: [Object],
+[API]       counter: 0,
+[API]       highWaterMark: 16384
+[API]     }
+[API]   },
+[API]   code: 400,
+[API]   status: 400,
+[API]   error: undefined,
+[API]   Symbol(gaxios-gaxios-error): '8.3.3',
+[API]   [cause]: { message: 'invalid_grant', code: 400, status: 'Bad Request' }
+[API] }
+[API] GaxiosError: invalid_grant
+[API]     at Gaxios._request (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\gaxios\src\gaxios.ts:215:15)
+[API]     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[API]     at async OAuth2Client.refreshTokenNoCache (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:831:13)
+[API]     at async OAuth2Client.getRequestMetadataAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:988:11)
+[API]     at async OAuth2Client.requestAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:1122:17)
+[API]     at async createAPIRequestAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\googleapis-common\src\apirequest.ts:391:19)
+[API]     at async Object.search (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.client.ts:153:24)
+[API]     at async readMailbox (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.sync.ts:405:17)
+[API]     at async liveSync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.controller.ts:117:5) {
+[API]   config: {
+[API]     retry: true,
+[API]     retryConfig: {
+[API]       httpMethodsToRetry: [Array],
+[API]       currentRetryAttempt: 0,
+[API]       retry: 3,
+[API]       noResponseRetries: 2,
+[API]       retryDelayMultiplier: 2,
+[API]       timeOfFirstRequest: 1797048777068,
+[API]       totalTimeout: 9007199254740991,
+[API]       maxRetryDelay: 9007199254740991,
+[API]       statusCodesToRetry: [Array]
+[API]     },
+[API]     method: 'POST',
+[API]     url: URL {
+[API]       href: 'https://oauth2.googleapis.com/token',
+[API]       origin: 'https://oauth2.googleapis.com',
+[API]       protocol: 'https:',
+[API]       username: '',
+[API]       password: '',
+[API]       host: 'oauth2.googleapis.com',
+[API]       hostname: 'oauth2.googleapis.com',
+[API]       port: '',
+[API]       pathname: '/token',
+[API]       search: '',
+[API]       searchParams: URLSearchParams {},
+[API]       hash: ''
+[API]     },
+[API]     data: URLSearchParams {
+[API]       'refresh_token' => '[redacted]',
+[API]       'client_id' => '[redacted]',
+[API]       'client_secret' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.',
+[API]       'grant_type' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.' },
+[API]     body: URLSearchParams {
+[API]       'refresh_token' => '[redacted]',
+[API]       'client_id' => '[redacted]',
+[API]       'client_secret' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.',
+[API]       'grant_type' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.' },
+[API]     validateStatus: [Function: validateStatus],
+[API]     responseType: 'unknown',
+[API]     errorRedactor: [Function: defaultErrorRedactor],
+[API]     duplex: 'half',
+[API]     headers: Headers {
+[API]       'x-goog-api-client': 'gl-node/26.13.1',
+[API]       'User-Agent': 'google-api-nodejs-client/11.3.4'
+[API]     }
+[API]   },
+[API]   response: Response {
+[API]     size: 0,
+[API]     data: {
+[API]       error: 'invalid_grant',
+[API]       error_description: 'Token has been expired or revoked.'
+[API]     },
+[API]     config: {
+[API]       retry: true,
+[API]       retryConfig: [Object],
+[API]       method: 'POST',
+[API]       url: URL {},
+[API]       data: [Object],
+[API]       body: [Object],
+[API]       validateStatus: [Function: validateStatus],
+[API]       responseType: 'unknown',
+[API]       errorRedactor: [Function: defaultErrorRedactor],
+[API]       duplex: 'half',
+[API]       headers: Headers {
+[API]         'x-goog-api-client': 'gl-node/26.13.1',
+[API]         'User-Agent': 'google-api-nodejs-client/11.3.4'
+[API]       }
+[API]     },
+[API]     Symbol(Body internals): {
+[API]       body: [Gunzip],
+[API]       stream: [Gunzip],
+[API]       boundary: null,
+[API]       disturbed: true,
+[API]       error: null
+[API]     },
+[API]     Symbol(Response internals): {
+[API]       type: 'default',
+[API]       url: 'https://oauth2.googleapis.com/token',
+[API]       status: 400,
+[API]       statusText: 'Bad Request',
+[API]       headers: [Object],
+[API]       counter: 0,
+[API]       highWaterMark: 16384
+[API]     }
+[API]   },
+[API]   code: 400,
+[API]   status: 400,
+[API]   error: undefined,
+[API]   Symbol(gaxios-gaxios-error): '8.3.3',
+[API]   [cause]: { message: 'invalid_grant', code: 400, status: 'Bad Request' }
+[API] }
+[API] GaxiosError: invalid_grant
+[API]     at Gaxios._request (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\gaxios\src\gaxios.ts:215:15)
+[API]     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[API]     at async OAuth2Client.refreshTokenNoCache (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:831:13)
+[API]     at async OAuth2Client.getRequestMetadataAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:988:11)
+[API]     at async OAuth2Client.requestAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:1122:17)
+[API]     at async createAPIRequestAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\googleapis-common\src\apirequest.ts:391:19)
+[API]     at async Object.search (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.client.ts:153:24)
+[API]     at async readMailbox (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.sync.ts:405:17)
+[API]     at async liveSync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.controller.ts:117:5) {
+[API]   config: {
+[API]     retry: true,
+[API]     retryConfig: {
+[API]       httpMethodsToRetry: [Array],
+[API]       currentRetryAttempt: 0,
+[API]       retry: 3,
+[API]       noResponseRetries: 2,
+[API]       retryDelayMultiplier: 2,
+[API]       timeOfFirstRequest: 1797048825128,
+[API]       totalTimeout: 9007199254740991,
+[API]       maxRetryDelay: 9007199254740991,
+[API]       statusCodesToRetry: [Array]
+[API]     },
+[API]     method: 'POST',
+[API]     url: URL {
+[API]       href: 'https://oauth2.googleapis.com/token',
+[API]       origin: 'https://oauth2.googleapis.com',
+[API]       protocol: 'https:',
+[API]       username: '',
+[API]       password: '',
+[API]       host: 'oauth2.googleapis.com',
+[API]       hostname: 'oauth2.googleapis.com',
+[API]       port: '',
+[API]       pathname: '/token',
+[API]       search: '',
+[API]       searchParams: URLSearchParams {},
+[API]       hash: ''
+[API]     },
+[API]     data: URLSearchParams {
+[API]       'refresh_token' => '[redacted]',
+[API]       'client_id' => '[redacted]',
+[API]       'client_secret' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.',
+[API]       'grant_type' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.' },
+[API]     body: URLSearchParams {
+[API]       'refresh_token' => '[redacted]',
+[API]       'client_id' => '[redacted]',
+[API]       'client_secret' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.',
+[API]       'grant_type' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.' },
+[API]     validateStatus: [Function: validateStatus],
+[API]     responseType: 'unknown',
+[API]     errorRedactor: [Function: defaultErrorRedactor],
+[API]     duplex: 'half',
+[API]     headers: Headers {
+[API]       'x-goog-api-client': 'gl-node/26.13.1',
+[API]       'User-Agent': 'google-api-nodejs-client/11.3.4'
+[API]     }
+[API]   },
+[API]   response: Response {
+[API]     size: 0,
+[API]     data: {
+[API]       error: 'invalid_grant',
+[API]       error_description: 'Token has been expired or revoked.'
+[API]     },
+[API]     config: {
+[API]       retry: true,
+[API]       retryConfig: [Object],
+[API]       method: 'POST',
+[API]       url: URL {},
+[API]       data: [Object],
+[API]       body: [Object],
+[API]       validateStatus: [Function: validateStatus],
+[API]       responseType: 'unknown',
+[API]       errorRedactor: [Function: defaultErrorRedactor],
+[API]       duplex: 'half',
+[API]       headers: Headers {
+[API]         'x-goog-api-client': 'gl-node/26.13.1',
+[API]         'User-Agent': 'google-api-nodejs-client/11.3.4'
+[API]       }
+[API]     },
+[API]     Symbol(Body internals): {
+[API]       body: [Gunzip],
+[API]       stream: [Gunzip],
+[API]       boundary: null,
+[API]       disturbed: true,
+[API]       error: null
+[API]     },
+[API]     Symbol(Response internals): {
+[API]       type: 'default',
+[API]       url: 'https://oauth2.googleapis.com/token',
+[API]       status: 400,
+[API]       statusText: 'Bad Request',
+[API]       headers: [Object],
+[API]       counter: 0,
+[API]       highWaterMark: 16384
+[API]     }
+[API]   },
+[API]   code: 400,
+[API]   status: 400,
+[API]   error: undefined,
+[API]   Symbol(gaxios-gaxios-error): '8.3.3',
+[API]   [cause]: { message: 'invalid_grant', code: 400, status: 'Bad Request' }
+[API] }
+[API] GaxiosError: invalid_grant
+[API]     at Gaxios._request (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\gaxios\src\gaxios.ts:215:15)
+[API]     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[API]     at async OAuth2Client.refreshTokenNoCache (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:831:13)
+[API]     at async OAuth2Client.getRequestMetadataAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:988:11)
+[API]     at async OAuth2Client.requestAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:1122:17)
+[API]     at async createAPIRequestAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\googleapis-common\src\apirequest.ts:391:19)
+[API]     at async Object.search (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.client.ts:153:24)
+[API]     at async readMailbox (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.sync.ts:405:17) {
+[API]   config: {
+[API]     retry: true,
+[API]     retryConfig: {
+[API]       httpMethodsToRetry: [Array],
+[API]       currentRetryAttempt: 0,
+[API]       retry: 3,
+[API]       noResponseRetries: 2,
+[API]       retryDelayMultiplier: 2,
+[API]       timeOfFirstRequest: 1797049199151,
+[API]       totalTimeout: 9007199254740991,
+[API]       maxRetryDelay: 9007199254740991,
+[API]       statusCodesToRetry: [Array]
+[API]     },
+[API]     method: 'POST',
+[API]     url: URL {
+[API]       href: 'https://oauth2.googleapis.com/token',
+[API]       origin: 'https://oauth2.googleapis.com',
+[API]       protocol: 'https:',
+[API]       username: '',
+[API]       password: '',
+[API]       host: 'oauth2.googleapis.com',
+[API]       hostname: 'oauth2.googleapis.com',
+[API]       port: '',
+[API]       pathname: '/token',
+[API]       search: '',
+[API]       searchParams: URLSearchParams {},
+[API]       hash: ''
+[API]     },
+[API]     data: URLSearchParams {
+[API]       'refresh_token' => '[redacted]',
+[API]       'client_id' => '[redacted]',
+[API]       'client_secret' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.',
+[API]       'grant_type' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.' },
+[API]     body: URLSearchParams {
+[API]       'refresh_token' => '[redacted]',
+[API]       'client_id' => '[redacted]',
+[API]       'client_secret' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.',
+[API]       'grant_type' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.' },
+[API]     validateStatus: [Function: validateStatus],
+[API]     responseType: 'unknown',
+[API]     errorRedactor: [Function: defaultErrorRedactor],
+[API]     duplex: 'half',
+[API]     headers: Headers {
+[API]       'x-goog-api-client': 'gl-node/26.13.1',
+[API]       'User-Agent': 'google-api-nodejs-client/11.3.4'
+[API]     }
+[API]   },
+[API]   response: Response {
+[API]     size: 0,
+[API]     data: {
+[API]       error: 'invalid_grant',
+[API]       error_description: 'Token has been expired or revoked.'
+[API]     },
+[API]     config: {
+[API]       retry: true,
+[API]       retryConfig: [Object],
+[API]       method: 'POST',
+[API]       url: URL {},
+[API]       data: [Object],
+[API]       body: [Object],
+[API]       validateStatus: [Function: validateStatus],
+[API]       responseType: 'unknown',
+[API]       errorRedactor: [Function: defaultErrorRedactor],
+[API]       duplex: 'half',
+[API]       headers: Headers {
+[API]         'x-goog-api-client': 'gl-node/26.13.1',
+[API]         'User-Agent': 'google-api-nodejs-client/11.3.4'
+[API]       }
+[API]     },
+[API]     Symbol(Body internals): {
+[API]       body: [Gunzip],
+[API]       stream: [Gunzip],
+[API]       boundary: null,
+[API]       disturbed: true,
+[API]       error: null
+[API]     },
+[API]     Symbol(Response internals): {
+[API]       type: 'default',
+[API]       url: 'https://oauth2.googleapis.com/token',
+[API]       status: 400,
+[API]       statusText: 'Bad Request',
+[API]       headers: [Object],
+[API]       counter: 0,
+[API]       highWaterMark: 16384
+[API]     }
+[API]   },
+[API]   code: 400,
+[API]   status: 400,
+[API]   error: undefined,
+[API]   Symbol(gaxios-gaxios-error): '8.3.3',
+[API]   [cause]: { message: 'invalid_grant', code: 400, status: 'Bad Request' }
+[API] }
+[API] GaxiosError: invalid_grant
+[API]     at Gaxios._request (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\gaxios\src\gaxios.ts:215:15)
+[API]     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[API]     at async OAuth2Client.refreshTokenNoCache (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:831:13)
+[API]     at async OAuth2Client.getRequestMetadataAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:988:11)
+[API]     at async OAuth2Client.requestAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:1122:17)
+[API]     at async createAPIRequestAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\googleapis-common\src\apirequest.ts:391:19)
+[API]     at async Object.search (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.client.ts:153:24)
+[API]     at async readMailbox (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.sync.ts:405:17)
+[API]     at async liveSync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.controller.ts:117:5) {
+[API]   config: {
+[API]     retry: true,
+[API]     retryConfig: {
+[API]       httpMethodsToRetry: [Array],
+[API]       currentRetryAttempt: 0,
+[API]       retry: 3,
+[API]       noResponseRetries: 2,
+[API]       retryDelayMultiplier: 2,
+[API]       timeOfFirstRequest: 1797049202361,
+[API]       totalTimeout: 9007199254740991,
+[API]       maxRetryDelay: 9007199254740991,
+[API]       statusCodesToRetry: [Array]
+[API]     },
+[API]     method: 'POST',
+[API]     url: URL {
+[API]       href: 'https://oauth2.googleapis.com/token',
+[API]       origin: 'https://oauth2.googleapis.com',
+[API]       protocol: 'https:',
+[API]       username: '',
+[API]       password: '',
+[API]       host: 'oauth2.googleapis.com',
+[API]       hostname: 'oauth2.googleapis.com',
+[API]       port: '',
+[API]       pathname: '/token',
+[API]       search: '',
+[API]       searchParams: URLSearchParams {},
+[API]       hash: ''
+[API]     },
+[API]     data: URLSearchParams {
+[API]       'refresh_token' => '[redacted]',
+[API]       'client_id' => '[redacted]',
+[API]       'client_secret' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.',
+[API]       'grant_type' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.' },
+[API]     body: URLSearchParams {
+[API]       'refresh_token' => '[redacted]',
+[API]       'client_id' => '[redacted]',
+[API]       'client_secret' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.',
+[API]       'grant_type' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.' },
+[API]     validateStatus: [Function: validateStatus],
+[API]     responseType: 'unknown',
+[API]     errorRedactor: [Function: defaultErrorRedactor],
+[API]     duplex: 'half',
+[API]     headers: Headers {
+[API]       'x-goog-api-client': 'gl-node/26.13.1',
+[API]       'User-Agent': 'google-api-nodejs-client/11.3.4'
+[API]     }
+[API]   },
+[API]   response: Response {
+[API]     size: 0,
+[API]     data: {
+[API]       error: 'invalid_grant',
+[API]       error_description: 'Token has been expired or revoked.'
+[API]     },
+[API]     config: {
+[API]       retry: true,
+[API]       retryConfig: [Object],
+[API]       method: 'POST',
+[API]       url: URL {},
+[API]       data: [Object],
+[API]       body: [Object],
+[API]       validateStatus: [Function: validateStatus],
+[API]       responseType: 'unknown',
+[API]       errorRedactor: [Function: defaultErrorRedactor],
+[API]       duplex: 'half',
+[API]       headers: Headers {
+[API]         'x-goog-api-client': 'gl-node/26.13.1',
+[API]         'User-Agent': 'google-api-nodejs-client/11.3.4'
+[API]       }
+[API]     },
+[API]     Symbol(Body internals): {
+[API]       body: [Gunzip],
+[API]       stream: [Gunzip],
+[API]       boundary: null,
+[API]       disturbed: true,
+[API]       error: null
+[API]     },
+[API]     Symbol(Response internals): {
+[API]       type: 'default',
+[API]       url: 'https://oauth2.googleapis.com/token',
+[API]       status: 400,
+[API]       statusText: 'Bad Request',
+[API]       headers: [Object],
+[API]       counter: 0,
+[API]       highWaterMark: 16384
+[API]     }
+[API]   },
+[API]   code: 400,
+[API]   status: 400,
+[API]   error: undefined,
+[API]   Symbol(gaxios-gaxios-error): '8.3.3',
+[API]   [cause]: { message: 'invalid_grant', code: 400, status: 'Bad Request' }
+[API] }
+[API] GaxiosError: invalid_grant
+[API]     at Gaxios._request (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\gaxios\src\gaxios.ts:215:15)
+[API]     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[API]     at async OAuth2Client.refreshTokenNoCache (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:831:13)
+[API]     at async OAuth2Client.getRequestMetadataAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:988:11)
+[API]     at async OAuth2Client.requestAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:1122:17)
+[API]     at async createAPIRequestAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\googleapis-common\src\apirequest.ts:391:19)
+[API]     at async Object.search (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.client.ts:153:24)
+[API]     at async readMailbox (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.sync.ts:405:17)
+[API]     at async liveSync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.controller.ts:117:5) {
+[API]   config: {
+[API]     retry: true,
+[API]     retryConfig: {
+[API]       httpMethodsToRetry: [Array],
+[API]       currentRetryAttempt: 0,
+[API]       retry: 3,
+[API]       noResponseRetries: 2,
+[API]       retryDelayMultiplier: 2,
+[API]       timeOfFirstRequest: 1797049210362,
+[API]       totalTimeout: 9007199254740991,
+[API]       maxRetryDelay: 9007199254740991,
+[API]       statusCodesToRetry: [Array]
+[API]     },
+[API]     method: 'POST',
+[API]     url: URL {
+[API]       href: 'https://oauth2.googleapis.com/token',
+[API]       origin: 'https://oauth2.googleapis.com',
+[API]       protocol: 'https:',
+[API]       username: '',
+[API]       password: '',
+[API]       host: 'oauth2.googleapis.com',
+[API]       hostname: 'oauth2.googleapis.com',
+[API]       port: '',
+[API]       pathname: '/token',
+[API]       search: '',
+[API]       searchParams: URLSearchParams {},
+[API]       hash: ''
+[API]     },
+[API]     data: URLSearchParams {
+[API]       'refresh_token' => '[redacted]',
+[API]       'client_id' => '[redacted]',
+[API]       'client_secret' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.',
+[API]       'grant_type' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.' },
+[API]     body: URLSearchParams {
+[API]       'refresh_token' => '[redacted]',
+[API]       'client_id' => '[redacted]',
+[API]       'client_secret' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.',
+[API]       'grant_type' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.' },
+[API]     validateStatus: [Function: validateStatus],
+[API]     responseType: 'unknown',
+[API]     errorRedactor: [Function: defaultErrorRedactor],
+[API]     duplex: 'half',
+[API]     headers: Headers {
+[API]       'x-goog-api-client': 'gl-node/26.13.1',
+[API]       'User-Agent': 'google-api-nodejs-client/11.3.4'
+[API]     }
+[API]   },
+[API]   response: Response {
+[API]     size: 0,
+[API]     data: {
+[API]       error: 'invalid_grant',
+[API]       error_description: 'Token has been expired or revoked.'
+[API]     },
+[API]     config: {
+[API]       retry: true,
+[API]       retryConfig: [Object],
+[API]       method: 'POST',
+[API]       url: URL {},
+[API]       data: [Object],
+[API]       body: [Object],
+[API]       validateStatus: [Function: validateStatus],
+[API]       responseType: 'unknown',
+[API]       errorRedactor: [Function: defaultErrorRedactor],
+[API]       duplex: 'half',
+[API]       headers: Headers {
+[API]         'x-goog-api-client': 'gl-node/26.13.1',
+[API]         'User-Agent': 'google-api-nodejs-client/11.3.4'
+[API]       }
+[API]     },
+[API]     Symbol(Body internals): {
+[API]       body: [Gunzip],
+[API]       stream: [Gunzip],
+[API]       boundary: null,
+[API]       disturbed: true,
+[API]       error: null
+[API]     },
+[API]     Symbol(Response internals): {
+[API]       type: 'default',
+[API]       url: 'https://oauth2.googleapis.com/token',
+[API]       status: 400,
+[API]       statusText: 'Bad Request',
+[API]       headers: [Object],
+[API]       counter: 0,
+[API]       highWaterMark: 16384
+[API]     }
+[API]   },
+[API]   code: 400,
+[API]   status: 400,
+[API]   error: undefined,
+[API]   Symbol(gaxios-gaxios-error): '8.3.3',
+[API]   [cause]: { message: 'invalid_grant', code: 400, status: 'Bad Request' }
+[API] }
+[API] GaxiosError: invalid_grant
+[API]     at Gaxios._request (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\gaxios\src\gaxios.ts:215:15)
+[API]     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[API]     at async OAuth2Client.refreshTokenNoCache (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:831:13)
+[API]     at async OAuth2Client.getRequestMetadataAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:988:11)
+[API]     at async OAuth2Client.requestAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:1122:17)
+[API]     at async createAPIRequestAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\googleapis-common\src\apirequest.ts:391:19)
+[API]     at async Object.search (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.client.ts:153:24)
+[API]     at async readMailbox (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.sync.ts:405:17) {
+[API]   config: {
+[API]     retry: true,
+[API]     retryConfig: {
+[API]       httpMethodsToRetry: [Array],
+[API]       currentRetryAttempt: 0,
+[API]       retry: 3,
+[API]       noResponseRetries: 2,
+[API]       retryDelayMultiplier: 2,
+[API]       timeOfFirstRequest: 1797049232683,
+[API]       totalTimeout: 9007199254740991,
+[API]       maxRetryDelay: 9007199254740991,
+[API]       statusCodesToRetry: [Array]
+[API]     },
+[API]     method: 'POST',
+[API]     url: URL {
+[API]       href: 'https://oauth2.googleapis.com/token',
+[API]       origin: 'https://oauth2.googleapis.com',
+[API]       protocol: 'https:',
+[API]       username: '',
+[API]       password: '',
+[API]       host: 'oauth2.googleapis.com',
+[API]       hostname: 'oauth2.googleapis.com',
+[API]       port: '',
+[API]       pathname: '/token',
+[API]       search: '',
+[API]       searchParams: URLSearchParams {},
+[API]       hash: ''
+[API]     },
+[API]     data: URLSearchParams {
+[API]       'refresh_token' => '[redacted]',
+[API]       'client_id' => '[redacted]',
+[API]       'client_secret' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.',
+[API]       'grant_type' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.' },
+[API]     body: URLSearchParams {
+[API]       'refresh_token' => '[redacted]',
+[API]       'client_id' => '[redacted]',
+[API]       'client_secret' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.',
+[API]       'grant_type' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.' },
+[API]     validateStatus: [Function: validateStatus],
+[API]     responseType: 'unknown',
+[API]     errorRedactor: [Function: defaultErrorRedactor],
+[API]     duplex: 'half',
+[API]     headers: Headers {
+[API]       'x-goog-api-client': 'gl-node/26.13.1',
+[API]       'User-Agent': 'google-api-nodejs-client/11.3.4'
+[API]     }
+[API]   },
+[API]   response: Response {
+[API]     size: 0,
+[API]     data: {
+[API]       error: 'invalid_grant',
+[API]       error_description: 'Token has been expired or revoked.'
+[API]     },
+[API]     config: {
+[API]       retry: true,
+[API]       retryConfig: [Object],
+[API]       method: 'POST',
+[API]       url: URL {},
+[API]       data: [Object],
+[API]       body: [Object],
+[API]       validateStatus: [Function: validateStatus],
+[API]       responseType: 'unknown',
+[API]       errorRedactor: [Function: defaultErrorRedactor],
+[API]       duplex: 'half',
+[API]       headers: Headers {
+[API]         'x-goog-api-client': 'gl-node/26.13.1',
+[API]         'User-Agent': 'google-api-nodejs-client/11.3.4'
+[API]       }
+[API]     },
+[API]     Symbol(Body internals): {
+[API]       body: [Gunzip],
+[API]       stream: [Gunzip],
+[API]       boundary: null,
+[API]       disturbed: true,
+[API]       error: null
+[API]     },
+[API]     Symbol(Response internals): {
+[API]       type: 'default',
+[API]       url: 'https://oauth2.googleapis.com/token',
+[API]       status: 400,
+[API]       statusText: 'Bad Request',
+[API]       headers: [Object],
+[API]       counter: 0,
+[API]       highWaterMark: 16384
+[API]     }
+[API]   },
+[API]   code: 400,
+[API]   status: 400,
+[API]   error: undefined,
+[API]   Symbol(gaxios-gaxios-error): '8.3.3',
+[API]   [cause]: { message: 'invalid_grant', code: 400, status: 'Bad Request' }
+[API] }
+[API] GaxiosError: invalid_grant
+[API]     at Gaxios._request (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\gaxios\src\gaxios.ts:215:15)
+[API]     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[API]     at async OAuth2Client.refreshTokenNoCache (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:831:13)
+[API]     at async OAuth2Client.getRequestMetadataAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:988:11)
+[API]     at async OAuth2Client.requestAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:1122:17)
+[API]     at async createAPIRequestAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\googleapis-common\src\apirequest.ts:391:19)
+[API]     at async Object.search (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.client.ts:153:24)
+[API]     at async readMailbox (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.sync.ts:405:17)
+[API]     at async liveSync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.controller.ts:117:5) {
+[API]   config: {
+[API]     retry: true,
+[API]     retryConfig: {
+[API]       httpMethodsToRetry: [Array],
+[API]       currentRetryAttempt: 0,
+[API]       retry: 3,
+[API]       noResponseRetries: 2,
+[API]       retryDelayMultiplier: 2,
+[API]       timeOfFirstRequest: 1797049235789,
+[API]       totalTimeout: 9007199254740991,
+[API]       maxRetryDelay: 9007199254740991,
+[API]       statusCodesToRetry: [Array]
+[API]     },
+[API]     method: 'POST',
+[API]     url: URL {
+[API]       href: 'https://oauth2.googleapis.com/token',
+[API]       origin: 'https://oauth2.googleapis.com',
+[API]       protocol: 'https:',
+[API]       username: '',
+[API]       password: '',
+[API]       host: 'oauth2.googleapis.com',
+[API]       hostname: 'oauth2.googleapis.com',
+[API]       port: '',
+[API]       pathname: '/token',
+[API]       search: '',
+[API]       searchParams: URLSearchParams {},
+[API]       hash: ''
+[API]     },
+[API]     data: URLSearchParams {
+[API]       'refresh_token' => '[redacted]',
+[API]       'client_id' => '[redacted]',
+[API]       'client_secret' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.',
+[API]       'grant_type' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.' },
+[API]     body: URLSearchParams {
+[API]       'refresh_token' => '[redacted]',
+[API]       'client_id' => '[redacted]',
+[API]       'client_secret' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.',
+[API]       'grant_type' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.' },
+[API]     validateStatus: [Function: validateStatus],
+[API]     responseType: 'unknown',
+[API]     errorRedactor: [Function: defaultErrorRedactor],
+[API]     duplex: 'half',
+[API]     headers: Headers {
+[API]       'x-goog-api-client': 'gl-node/26.13.1',
+[API]       'User-Agent': 'google-api-nodejs-client/11.3.4'
+[API]     }
+[API]   },
+[API]   response: Response {
+[API]     size: 0,
+[API]     data: {
+[API]       error: 'invalid_grant',
+[API]       error_description: 'Token has been expired or revoked.'
+[API]     },
+[API]     config: {
+[API]       retry: true,
+[API]       retryConfig: [Object],
+[API]       method: 'POST',
+[API]       url: URL {},
+[API]       data: [Object],
+[API]       body: [Object],
+[API]       validateStatus: [Function: validateStatus],
+[API]       responseType: 'unknown',
+[API]       errorRedactor: [Function: defaultErrorRedactor],
+[API]       duplex: 'half',
+[API]       headers: Headers {
+[API]         'x-goog-api-client': 'gl-node/26.13.1',
+[API]         'User-Agent': 'google-api-nodejs-client/11.3.4'
+[API]       }
+[API]     },
+[API]     Symbol(Body internals): {
+[API]       body: [Gunzip],
+[API]       stream: [Gunzip],
+[API]       boundary: null,
+[API]       disturbed: true,
+[API]       error: null
+[API]     },
+[API]     Symbol(Response internals): {
+[API]       type: 'default',
+[API]       url: 'https://oauth2.googleapis.com/token',
+[API]       status: 400,
+[API]       statusText: 'Bad Request',
+[API]       headers: [Object],
+[API]       counter: 0,
+[API]       highWaterMark: 16384
+[API]     }
+[API]   },
+[API]   code: 400,
+[API]   status: 400,
+[API]   error: undefined,
+[API]   Symbol(gaxios-gaxios-error): '8.3.3',
+[API]   [cause]: { message: 'invalid_grant', code: 400, status: 'Bad Request' }
+[API] }
+[API] GaxiosError: invalid_grant
+[API]     at Gaxios._request (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\gaxios\src\gaxios.ts:215:15)
+[API]     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[API]     at async OAuth2Client.refreshTokenNoCache (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:831:13)
+[API]     at async OAuth2Client.getRequestMetadataAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:988:11)
+[API]     at async OAuth2Client.requestAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\google-auth-library\src\auth\oauth2client.ts:1122:17)
+[API]     at async createAPIRequestAsync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\googleapis-common\src\apirequest.ts:391:19)
+[API]     at async Object.search (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.client.ts:153:24)
+[API]     at async readMailbox (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.sync.ts:405:17)
+[API]     at async liveSync (C:\Users\[redacted]\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\modules\gmail\gmail.controller.ts:117:5) {
+[API]   config: {
+[API]     retry: true,
+[API]     retryConfig: {
+[API]       httpMethodsToRetry: [Array],
+[API]       currentRetryAttempt: 0,
+[API]       retry: 3,
+[API]       noResponseRetries: 2,
+[API]       retryDelayMultiplier: 2,
+[API]       timeOfFirstRequest: 1797049254486,
+[API]       totalTimeout: 9007199254740991,
+[API]       maxRetryDelay: 9007199254740991,
+[API]       statusCodesToRetry: [Array]
+[API]     },
+[API]     method: 'POST',
+[API]     url: URL {
+[API]       href: 'https://oauth2.googleapis.com/token',
+[API]       origin: 'https://oauth2.googleapis.com',
+[API]       protocol: 'https:',
+[API]       username: '',
+[API]       password: '',
+[API]       host: 'oauth2.googleapis.com',
+[API]       hostname: 'oauth2.googleapis.com',
+[API]       port: '',
+[API]       pathname: '/token',
+[API]       search: '',
+[API]       searchParams: URLSearchParams {},
+[API]       hash: ''
+[API]     },
+[API]     data: URLSearchParams {
+[API]       'refresh_token' => '[redacted]',
+[API]       'client_id' => '[redacted]',
+[API]       'client_secret' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.',
+[API]       'grant_type' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.' },
+[API]     body: URLSearchParams {
+[API]       'refresh_token' => '[redacted]',
+[API]       'client_id' => '[redacted]',
+[API]       'client_secret' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.',
+[API]       'grant_type' => '<<REDACTED> - See `errorRedactor` option in `gaxios` for configuration>.' },
+[API]     validateStatus: [Function: validateStatus],
+[API]     responseType: 'unknown',
+[API]     errorRedactor: [Function: defaultErrorRedactor],
+[API]     duplex: 'half',
+[API]     headers: Headers {
+[API]       'x-goog-api-client': 'gl-node/26.13.1',
+[API]       'User-Agent': 'google-api-nodejs-client/11.3.4'
+[API]     }
+[API]   },
+[API]   response: Response {
+[API]     size: 0,
+[API]     data: {
+[API]       error: 'invalid_grant',
+[API]       error_description: 'Token has been expired or revoked.'
+[API]     },
+[API]     config: {
+[API]       retry: true,
+[API]       retryConfig: [Object],
+[API]       method: 'POST',
+[API]       url: URL {},
+[API]       data: [Object],
+[API]       body: [Object],
+[API]       validateStatus: [Function: validateStatus],
+[API]       responseType: 'unknown',
+[API]       errorRedactor: [Function: defaultErrorRedactor],
+[API]       duplex: 'half',
+[API]       headers: Headers {
+[API]         'x-goog-api-client': 'gl-node/26.13.1',
+[API]         'User-Agent': 'google-api-nodejs-client/11.3.4'
+[API]       }
+[API]     },
+[API]     Symbol(Body internals): {
+[API]       body: [Gunzip],
+[API]       stream: [Gunzip],
+[API]       boundary: null,
+[API]       disturbed: true,
+[API]       error: null
+[API]     },
+[API]     Symbol(Response internals): {
+[API]       type: 'default',
+[API]       url: 'https://oauth2.googleapis.com/token',
+[API]       status: 400,
+[API]       statusText: 'Bad Request',
+[API]       headers: [Object],
+[API]       counter: 0,
+[API]       highWaterMark: 16384
+[API]     }
+[API]   },
+[API]   code: 400,
+[API]   status: 400,
+[API]   error: undefined,
+[API]   Symbol(gaxios-gaxios-error): '8.3.3',
+[API]   [cause]: { message: 'invalid_grant', code: 400, status: 'Bad Request' }
+[API}
+
+If It Contains any error fix it and do not change other things and current workflow
+````
+
+**Implemented:** the error is Google rejecting the saved Gmail refresh token (`invalid_grant: Token has been expired or revoked`), which needs Gmail to be reconnected. The shared error handler printed the whole Google error, including that refresh token and the OAuth client ID, on every mail check. It now logs one short line, once until the error changes, and answers 409 with "reconnect Gmail in Settings" (502 for other Google failures). Sync, matching, sending and the stage workflow are unchanged. Not yet committed.
+
+### 46. Six Workflow, UX and Notification Improvements — December 12, 2026
+
+````text
+Review the current codebase and implement the following 6 workflow, UX, and notification improvements locally (do NOT commit or push to GitHub yet):
+
+### Before Writing Any Code — First Respond With:
+1. **Your Understanding & Implementation Plan:** Briefly summarize what you understood from each of the 6 requirements below and list the exact files/routes/components you plan to update.
+2. **Proactive Step-Reduction Suggestions:** Suggest 3–5 concrete, high-impact workflow or automation improvements in PulseTrack that **reduce manual user clicks/steps** (without adding extra steps or complexity for TPA Desk, Clinical Team, or Admin users)—for example: auto-attaching/cross-fulfilling shared documents across Stage 1 and Stage 2, auto-opening the next actionable stage, smart sender-to-role routing, or one-click batch actions. Wait for nothing—present this plan and suggestions clearly at the top of your response, then proceed directly with implementing the 6 requirements below.
+
+---
+
+### Requirements to Implement:
+
+1. **Immediate Cleanup of Processed Emails from `Overview` Pending Queue (While Preserving Duplicate/Second Emails):**
+   - When a user clicks **`Register New Patient`** or **`Attach to Existing Patient`** from an incoming email card on the `Overview` dashboard, immediately mark that specific email message as `matched` / `assigned` (linked to the created/selected patient/claim) in the database and remove it immediately from the `Overview` pending/unassigned email list (both optimistically in UI state and persisted on backend refetch).
+   - Keep that processed email visible in the read-only `Mailbox` (`Received` tab) with its linked patient/claim badge intact.
+   - If the same sender/patient sent multiple emails (e.g., two registration emails) and the user registers the patient from one email, ONLY that consumed email should disappear from the `Overview` pending queue—the second untouched email must remain visible in the pending queue so the user can choose **`Attach to Existing Patient`** or **`Dismiss`**.
+
+2. **Smart Missing-Only Document Request Button & Email Template (Stage 1 & Stage 2):**
+   - On Stage 1 (`Patient Documentation`) and Stage 2 (`Hospital Docs`), inspect which required documents have already been received/attached versus which ones are still missing.
+   - Dynamically update the request/resend button label so it reflects the exact missing document(s)—for example: **`Send Email & Request Clinical Notes`** when only `Clinical notes` is missing, or **`Send Email & Request Missing Documents (2)`** when multiple are missing.
+   - Update the outgoing email body so it **only requests the currently missing required documents** (and briefly notes which documents were already received), rather than re-requesting already submitted documents.
+
+3. **Auto-Fill `ID proof type` in `Start a new claim` Modal:**
+   - When OCR or attachment metadata detects the government ID document type (`Aadhaar Card`, `PAN Card`, `Passport`, `Voter ID`, or `Driving Licence`), automatically pre-select that matching value in the **`ID proof type`** dropdown inside the **`Start a new claim`** modal so the user does not have to select it manually.
+   - Keep the dropdown editable so staff can override it if needed, and leave it unselected only when no ID document was attached or detected.
+
+4. **Strict Stage 1 → Stage 2 Sequential Step Dependency:**
+   - Enforce strict step dependency so **Stage 2 (`Hospital Docs`)** remains locked/blocked for manual progression and document request actions until **Stage 1 (`Patient Documentation`)** is completely fulfilled and verified (`Verified`).
+   - Display a clear visual lock state/message on Stage 2 (e.g., *"Complete & verify Stage 1 (Patient Documentation) first"*) and ensure Clinical Team active pending tasks are only triggered/actionable once Stage 1 is verified—while still safely capturing any early incoming hospital email attachments in the background without losing files.
+
+5. **True One-Click Demo Role Sign-In Pills on `/login`:**
+   - Update the demo role pills on `/login` (**`TPA / Insurance Desk (Demo Account)`**, **`Clinical Team (Demo Account)`**, and **`Admin (Demo Account)`**) so clicking any pill populates that role's credentials and **immediately triggers sign-in automatically** without requiring a second click on **`Sign in to Pulse Track`**.
+   - Show a clean loading/disabled state on the clicked pill while authenticating to prevent duplicate submissions.
+
+6. **Accurate Per-User `Mailbox` Unseen Notification Badge Count:**
+   - Fix the sidebar `Mailbox` unseen notification badge so it strictly counts only emails that are both **visible to the current logged-in user's role** and **genuinely unseen by that user** (excluding dismissed, pre-existing resolved, or role-hidden emails).
+   - Ensure opening/viewing `Mailbox` reliably marks those visible emails as seen for the current user and updates/clears the badge immediately across navigation and page reloads.
+
+---
+
+### Documentation & Verification:
+- **Log Full Exact Prompt to `MASTER_PROMPT.md`:** Append this **entire, exact, verbatim prompt** (along with a concise summary of what was implemented) to `MASTER_PROMPT.md` in the project root. (Do NOT include any database cleanup/reset instructions in `MASTER_PROMPT.md`.)
+- Run relevant unit/integration checks to verify everything compiles and passes cleanly, and stop without committing or pushing to GitHub so I can test on localhost first.
+````
+
+**Implemented:**
+1. **Overview queue:** Register New Patient / Attach to Existing Patient now drop only the email that was used, straight away and after the refetch. The email stays in the Mailbox Received tab with its patient badge. A second email from the same sender stays in the queue and offers the known patient.
+2. **Missing-only requests:**
+   - Stage 1 has a new "Send Email & Request …" button that emails the patient (action `requestPatient`).
+   - The Stage 2 hospital button is labelled with what is missing, e.g. "Send Email & Request Clinical Notes" or "… Missing Documents (2)".
+   - Both emails list only the missing documents and name the ones already received. A request when nothing is missing is refused.
+3. **ID proof type:** "Start a new claim" pre-selects the ID type (Aadhaar, PAN, Passport, Voter ID, Driving Licence) detected from the stage 1 ID document's name and text (`lib/idProof.ts`). It stays editable, and stays blank when nothing is detected.
+4. **Stage 1 before Stage 2:** until Stage 1 is verified, Stage 2 shows a lock icon and the message "Complete & verify Stage 1 (Patient Documentation) first". In that state it refuses saving, Request and Mark as Requested, in the API and the UI.
+   - Hospital emails and uploads are still captured on Stage 2.
+   - A hospital request chosen at registration is queued, and sent automatically when Stage 1 becomes verified, by save or by verifying documents. The registration button is now "Register & Request After Stage 1".
+5. **Demo sign-in pills:** one click signs in, with a spinner, and the pills are disabled while signing in.
+6. **Mailbox badge:** an unseen count is kept per user in a new `mailbox_views` table, endpoints `GET /gmail/mailbox/unseen` and `POST /gmail/mailbox/seen`.
+   - It counts only received, non-dismissed mail that the role can see (Clinical: hospital and insurer mail) and that arrived after the person last opened the Mailbox. Mail that was already there before the first check does not count.
+   - Opening the Mailbox clears the count across pages and reloads.
+
+Checks: backend `npm run build` and frontend `tsc --noEmit` pass. All unit, end-to-end and UI suites pass after updating them to the queued request flow, including a new regression test for requirements 1, 2, 4 and 6 (45 checks). The full results are in entry 47.
+
+### 47. Final Tests, Security Check and Push — December 12, 2026
+
+````text
+Before committing and pushing our recent local changes to GitHub, please complete these final cleanup, verification, and push steps:
+
+1. [Local database cleanup step omitted from this log at the user's request.]
+
+2. **Fix & Run Remaining Tests:**
+   - Fix the typo in the newly added test covering requirements 1, 2, 4, and 6, and update any UI test assertions that still look for the old `"Send Email & Register Patient"` button label so they match the new `"Register & Request After Stage 1"` label.
+   - Run the full unit, integration, and UI test suites to confirm everything passes cleanly.
+
+3. **Security & Environment Check Before Push:**
+   - Verify `.gitignore` ensures `.env` and any local OAuth tokens/credentials are NOT staged or tracked by Git.
+   - Check `ALLOW_DEMO_GOOGLE` default handling so production deployments (e.g., Vercel) remain safe (`ALLOW_DEMO_GOOGLE=false` in production unless explicitly enabled, while keeping local dev convenient), and note any env var reminder clearly.
+
+4. **Update `MASTER_PROMPT.md` (Feature & Push Entries Only):**
+   - Update Entry 46 in `MASTER_PROMPT.md` to reflect that all tests (including the new regression test and updated UI tests) now pass.
+   - Append a concise push entry to `MASTER_PROMPT.md` covering the test fixes, security check, and GitHub push—**strictly excluding** the database cleanup instructions from `MASTER_PROMPT.md`.
+
+5. **Commit & Push to GitHub:**
+   - Stage all modified and newly created project files (excluding any untracked local scratch/temp files or `.env`), create a clear, descriptive commit message summarizing the 6 workflow/UX/notification improvements, and push to the active GitHub branch.
+   - Print the final `git status`, commit hash, and pushed branch confirmation.
+````
+
+**Implemented:**
+- **Tests:** the typo in the new workflow test (requirements 1, 2, 4 and 6) is fixed. The UI tests use the "Register & Request After Stage 1" label and the queued hospital request, and verify Stage 1 before saving Stage 2.
+- **Queued hospital request:** it now stays quiet when every hospital document has already arrived by the time Stage 1 is verified. Before, it reported a failed send.
+- **Security check:** `.env` is git-ignored and untracked, and Gmail/Drive tokens live only in the database. A scan of everything committed found no tokens, keys, connection strings, ID numbers or personal emails.
+- **`ALLOW_DEMO_GOOGLE` default:** left blank, it now gives demo accounts Gmail and Drive only in local development. They are blocked in production or on Vercel unless it is set to `true`. An explicit `true` or `false` still applies everywhere. `.env.example` and the access unit tests cover each case.
+- **Push:** committed and pushed to `main` on GitHub.
+
+Checks: backend build and frontend type check pass. Every suite passes:
+- Unit: access, clinical, grant.
+- End-to-end: journey (111), workflow (45), mail (24), review (55), roles (37), notices (39), Drive (42), Drive demo (45).
+- UI: mailbox (39), empty (59), toast (27), stage (27), confirm (11), journey (15), intake (27), fixes (23), review (11), roles (18), untagged (10), auto (15), all (22), sticky (10).

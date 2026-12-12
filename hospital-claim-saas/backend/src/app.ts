@@ -10,11 +10,13 @@ import driveRoutes from "./modules/drive/drive.routes";
 import usersRoutes from "./modules/users/users.routes";
 import patientsRoutes from "./modules/patients/patients.routes";
 import { errorHandler } from "./middleware/error.middleware";
+import { reportSentEmails } from "./modules/gmail/gmail.sent";
 import { env } from "./config/env";
 
 const app = express();
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: "1mb" }));
+app.use(reportSentEmails);
 
 app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
 app.use("/api/auth", authRoutes);

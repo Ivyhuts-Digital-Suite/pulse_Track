@@ -2,11 +2,11 @@ import type { NextFunction, Request, Response } from "express";
 import { z } from "zod";
 import type { AuthenticatedUser } from "../../middleware/auth.middleware";
 import { listContacts } from "../../repositories/email.repository";
-import { findOpenPatientJourney, insertJourney } from "../../repositories/journey.repository";
+import { transaction } from "../../config/db";
+import { findJourney, findOpenPatientJourney, insertJourney, saveJourneyData } from "../../repositories/journey.repository";
 import { findPatientByUhid, insertPatient, listTenantPatients, patientUhidExists } from "../../repositories/patient.repository";
 import { episodeSummary } from "../journeys/journey.episodes";
 import { gmailAccess } from "../gmail/gmail.access";
-import { runAction } from "../journeys/journey.actions";
 import { suggestedContact } from "../journeys/journey.service";
 
 function redactAadhaarDigits(value: string): string {
@@ -27,7 +27,8 @@ export const patientSchema = z.object({
   verificationMethod: z.enum(["OCR", "MANUAL"]).optional(),
 }).strict();
 
-type HospitalRequest = "SENT" | "SKIPPED" | "FAILED";
+/** QUEUED: the request goes by itself once stage 1 is verified, since stage 2 waits for stage 1. */
+type HospitalRequest = "QUEUED" | "SKIPPED" | "FAILED";
 
 /** Whether to ask the hospital for its documents on registering, as confirmed by the operator. */
 export const hospitalChoice = {
@@ -35,7 +36,7 @@ export const hospitalChoice = {
   hospitalEmail: z.string().trim().toLowerCase().email().max(254).optional(),
 };
 
-/** Asks the hospital for its documents. Never fails the registration. */
+/** Arranges for the hospital to be asked for its documents. Never fails the registration. */
 async function requestHospitalDocuments(user: AuthenticatedUser, patientId: string, chosen?: string): Promise<HospitalRequest> {
   try {
     const journey = await insertJourney({ hospitalId: user.hospitalId, patientId })
@@ -44,10 +45,14 @@ async function requestHospitalDocuments(user: AuthenticatedUser, patientId: stri
     if (!journey || !access.configured || !access.allowed) return "SKIPPED";
     const to = chosen || suggestedContact(await listContacts(user.hospitalId), "HOSPITAL", []);
     if (!to) return "SKIPPED";
-    await runAction(user, journey._id, "requestHospital", { to, send: true });
-    return "SENT";
+    await transaction(async (client) => {
+      const current = await findJourney(journey._id, user.hospitalId, { client, lock: true });
+      if (!current || current.data.hospital?.requestedAt) return;
+      await saveJourneyData(current._id, { ...current.data, hospital: { ...current.data.hospital, queuedTo: to } }, client);
+    });
+    return "QUEUED";
   } catch (error) {
-    console.error("The hospital document request could not be sent", error instanceof Error ? error.message : error);
+    console.error("The hospital document request could not be arranged", error instanceof Error ? error.message : error);
     return "FAILED";
   }
 }

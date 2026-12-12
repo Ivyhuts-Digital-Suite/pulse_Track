@@ -18,6 +18,8 @@ export interface StageView {
   state: string;
   label: string;
   tone: StageTone;
+  /** Stage 2 waits for stage 1 to be verified. */
+  locked?: boolean;
 }
 
 export interface JourneySnapshot {
@@ -152,7 +154,8 @@ export function deriveJourney(snapshot: JourneySnapshot): JourneyProgress {
     const highlighted = !closed && number === currentStage && (tone === "pending" || tone === "done") ? "current" : tone;
     // Once the journey is closed, the unpaid part of a partial approval has been dealt with.
     const settled = closed && number === 3 && insurer === "PARTIAL" ? "done" : highlighted;
-    return { number, title: stageTitles[number], state, label, tone: settled };
+    const locked = number === 2 && !closed && patient !== "VERIFIED";
+    return { number, title: stageTitles[number], state, label, tone: settled, ...(locked ? { locked } : {}) };
   });
 
   const reviewComplete = patient === "VERIFIED" && hospital === "COMPLETE";

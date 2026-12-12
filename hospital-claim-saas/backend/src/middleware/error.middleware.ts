@@ -5,6 +5,12 @@ import { GmailNotConfiguredError } from "../modules/gmail/gmail.client";
 import { isUniqueViolation } from "../repositories/shared";
 import { UnsupportedDocumentTypeError } from "./upload.middleware";
 
+/** Errors from Google's client carry the request, including the refresh token, so only their message is logged. */
+const isGoogleError = (error: unknown): error is Error & { response?: { data?: { error?: string } } } =>
+  error instanceof Error && "config" in error && typeof (error as { config?: { url?: unknown } }).config?.url !== "undefined";
+
+let lastGoogleLog = "";
+
 export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
   if (error instanceof multer.MulterError) {
     const status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
@@ -25,6 +31,20 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
   }
   if (isUniqueViolation(error)) {
     res.status(409).json({ message: "This record already exists" });
+    return;
+  }
+
+  if (isGoogleError(error)) {
+    const revoked = error.response?.data?.error === "invalid_grant" || error.message === "invalid_grant";
+    const summary = revoked ? "Google rejected the saved sign-in (invalid_grant): reconnect the account" : `Google request failed: ${error.message}`;
+    // Screens check mail every few seconds, so a lasting failure is logged once until it changes.
+    if (summary !== lastGoogleLog) console.error(summary);
+    lastGoogleLog = summary;
+    if (revoked) {
+      res.status(409).json({ message: "The Gmail connection has expired or was revoked. An admin needs to reconnect Gmail in Settings." });
+      return;
+    }
+    res.status(502).json({ message: "Google could not complete the request. Please try again." });
     return;
   }
 

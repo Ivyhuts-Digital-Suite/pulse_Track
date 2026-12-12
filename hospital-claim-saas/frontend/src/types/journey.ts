@@ -29,6 +29,8 @@ export interface StageView {
   state: string;
   label: string;
   tone: StageTone;
+  /** Stage 2 waits for stage 1 to be verified. */
+  locked?: boolean;
 }
 
 export interface JourneySummary {
@@ -197,7 +199,8 @@ export interface JourneyData {
   manualFields?: Record<string, string[]>;
   notices?: Partial<Record<NoticeKind, PatientNotice>>;
   fields?: Record<string, Record<string, string>>;
-  hospital?: { requestedAt?: string; requestedTo?: string; method?: SendMethod };
+  hospital?: { requestedAt?: string; requestedTo?: string; method?: SendMethod; queuedTo?: string };
+  patientRequest?: { requestedAt: string; requestedTo: string };
   draft?: { detectedAt: string; subject: string; diagnosis?: string; amount?: number };
   insurer?: {
     state: InsurerState;
@@ -279,6 +282,8 @@ export interface JourneyDetail extends JourneySummary {
 
 /** Details carried from a journey into the form that creates its claim. */
 export interface ClaimPrefill {
+  /** The kind of government ID found among the patient's documents. */
+  idProofType?: string;
   diagnosis?: string;
   estimatedAmount?: string;
   insurer?: string;

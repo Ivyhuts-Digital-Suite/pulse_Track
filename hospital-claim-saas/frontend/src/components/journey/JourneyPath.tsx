@@ -1,4 +1,4 @@
-import { Check, Minus, X } from "lucide-react";
+import { Check, Lock, Minus, X } from "lucide-react";
 import { stageShortTitles, type StageNumber, type StageTone, type StageView } from "../../types/journey";
 
 const nodeClasses: Record<StageTone, string> = {
@@ -37,7 +37,7 @@ export function JourneyPath({
     <div className={compact ? "" : "mt-3 overflow-x-auto pb-1"}>
       <ol className={`flex items-start ${compact ? "gap-0" : "min-w-[640px]"}`} aria-label="Claim journey">
         {stages.map((stage, index) => {
-          const description = `Stage ${stage.number}: ${stage.title} — ${stage.label}`;
+          const description = `Stage ${stage.number}: ${stage.title} — ${stage.label}${stage.locked ? " (locked until stage 1 is verified)" : ""}`;
           return (
             <li key={stage.number} className={`relative ${compact ? "w-7" : "flex-1"}`}>
               {index > 0 && (
@@ -52,7 +52,7 @@ export function JourneyPath({
                 className="group relative z-10 flex w-full flex-col items-center rounded-lg px-0.5 text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
               >
                 <span className={`flex items-center justify-center rounded-full border-2 text-xs font-semibold transition group-hover:scale-110 ${compact ? "h-6 w-6 text-[10px]" : "h-8 w-8"} ${nodeClasses[stage.tone]}`}>
-                  {stage.tone === "done" ? <Check size={compact ? 12 : 15} /> : stage.tone === "denied" ? <X size={compact ? 12 : 15} /> : stage.tone === "na" ? <Minus size={compact ? 12 : 14} /> : stage.number}
+                  {stage.tone === "done" ? <Check size={compact ? 12 : 15} /> : stage.tone === "denied" ? <X size={compact ? 12 : 15} /> : stage.tone === "na" ? <Minus size={compact ? 12 : 14} /> : stage.locked ? <Lock aria-hidden="true" size={compact ? 11 : 13} /> : stage.number}
                 </span>
                 {!compact && (
                   <>

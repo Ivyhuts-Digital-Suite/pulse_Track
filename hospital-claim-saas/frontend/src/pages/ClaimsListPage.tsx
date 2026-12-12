@@ -13,15 +13,13 @@ import type { StaffAccount } from "../data/demoStaff";
 import {
   getDiagnosisOptions,
   getPayerOptions,
-  getTpaOptionLabels,
-  getTpaOptions,
   getWardDepartmentOptions,
   idProofTypes,
-  uniqueOptions,
 } from "../data/claimOptions";
 import { errorMessage } from "../components/journey/ui";
 import type { ClaimCase } from "../types";
-import { stageNumbers, stageShortTitles, type ClaimPrefill, type JourneySummary, type StageNumber } from "../types/journey";
+import { stageNumbers, stageShortTitles, type ClaimPrefill, type JourneyDetail, type JourneySummary, type StageNumber } from "../types/journey";
+import { detectIdProof } from "../lib/idProof";
 
 type StageFilter = "ALL" | StageNumber;
 const stageTabs: StageFilter[] = ["ALL", ...stageNumbers];
@@ -39,7 +37,6 @@ interface NewClaimForm {
   admissionDate: string;
   wardDepartment: string;
   insurer: string;
-  tpa: string;
   diagnosis: string;
   estimatedAmount: string;
   policyNumber: string;
@@ -69,7 +66,6 @@ const emptyForm: NewClaimForm = {
   admissionDate: new Date().toISOString().slice(0, 10),
   wardDepartment: "",
   insurer: "",
-  tpa: "",
   diagnosis: "",
   estimatedAmount: "",
   policyNumber: "",
@@ -181,14 +177,8 @@ export function ClaimsListPage() {
   }
 
   const departmentOptions = useMemo(() => getWardDepartmentOptions(activeStaff), [activeStaff]);
-  const tpaOptions = useMemo(() => getTpaOptions(activeStaff, claims), [activeStaff, claims]);
   const insurerOptions = useMemo(() => getPayerOptions(activeStaff, claims), [activeStaff, claims]);
-  const insurerTpaOptions = useMemo(
-    () => uniqueOptions([...insurerOptions, ...tpaOptions]),
-    [insurerOptions, tpaOptions],
-  );
   const diagnosisOptions = useMemo(() => getDiagnosisOptions(claims), [claims]);
-  const tpaOptionLabels = useMemo(() => getTpaOptionLabels(activeStaff), [activeStaff]);
 
   useEffect(() => {
     void refreshClaims();
@@ -247,6 +237,12 @@ export function ClaimsListPage() {
     setForm((previous) => ({ ...previous, [field]: value }));
   }
 
+  /** The insurer or TPA already read from the patient's documents, on the journey that is waiting for a claim. */
+  function recordedPayer(patientId: string): string {
+    const waiting = journeys.find((journey) => journey.patientRecordId === patientId && !journey.claimId);
+    return waiting && waiting.insurerTpa !== "Insurer / TPA not recorded" ? waiting.insurerTpa : "";
+  }
+
   function updatePatientSelection(value: string): void {
     setPatientSelection(value);
     const selectedPatient = registeredPatients.find((patient) => `${patient.fullName} · ${patient.uhid}` === value);
@@ -262,6 +258,7 @@ export function ClaimsListPage() {
         address: "",
         idProofType: "",
         consentSigned: false,
+        insurer: "",
       }));
       return;
     }
@@ -274,6 +271,7 @@ export function ClaimsListPage() {
       age: selectedPatient.age === undefined ? "" : String(selectedPatient.age),
       gender: selectedPatient.gender ?? "",
       address: selectedPatient.address ?? "",
+      insurer: recordedPayer(selectedPatient._id),
       idProofType: "",
       consentSigned: false,
     }));
@@ -282,8 +280,8 @@ export function ClaimsListPage() {
   async function submitNewClaim(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setFormError("");
-    if (!form.insurer.trim() && !form.tpa.trim()) {
-      setFormError("Enter an insurer or TPA name to create the claim.");
+    if (!form.insurer.trim()) {
+      setFormError("Enter the insurer or TPA to create the claim.");
       return;
     }
     setIsSubmitting(true);
@@ -307,7 +305,6 @@ export function ClaimsListPage() {
       },
       policy: {
         ...(form.insurer.trim() ? { insurer: form.insurer.trim() } : {}),
-        ...(form.tpa.trim() ? { tpa: form.tpa.trim() } : {}),
         policyNumber: form.policyNumber.trim(),
       },
     };
@@ -348,6 +345,20 @@ export function ClaimsListPage() {
     setIsCreateOpen(true);
   }
 
+  /** Picks the ID proof type from the patient's ID card on their waiting journey, unless one was chosen already. */
+  async function fillIdProof(patientId: string): Promise<void> {
+    try {
+      const { data } = await axiosClient.get<{ journeys: JourneySummary[] }>("/journeys", { params: { status: "active" } });
+      const journey = data.journeys.find((item) => item.patientRecordId === patientId && !item.claimId);
+      if (!journey) return;
+      const detail = (await axiosClient.get<JourneyDetail>(`/journeys/${journey.journeyId}`)).data;
+      const found = detectIdProof(detail.files);
+      if (found) setForm((previous) => previous.patientId && !previous.idProofType ? { ...previous, idProofType: found } : previous);
+    } catch {
+      // The operator chooses it instead.
+    }
+  }
+
   function openClaimForRegisteredPatient(patient: RegisteredPatient, prefill: ClaimPrefill = {}): void {
     setPatientSelection(`${patient.fullName} · ${patient.uhid}`);
     setSelectedPatientRecordId(patient._id);
@@ -362,11 +373,13 @@ export function ClaimsListPage() {
       address: patient.address ?? "",
       diagnosis: prefill.diagnosis ?? "",
       estimatedAmount: prefill.estimatedAmount ?? "",
-      insurer: prefill.insurer ?? "",
+      insurer: prefill.insurer ?? recordedPayer(patient._id),
       policyNumber: prefill.policyNumber ?? "",
+      idProofType: prefill.idProofType ?? "",
     });
     setFormError("");
     setIsCreateOpen(true);
+    if (!prefill.idProofType) void fillIdProof(patient._id);
     void refreshClaims();
     void refreshActiveStaff();
   }
@@ -416,11 +429,10 @@ export function ClaimsListPage() {
           <SmartCombobox
             id="claim-insurer-filter"
             value={insurerFilter}
-            options={insurerTpaOptions}
+            options={insurerOptions}
             onChange={setInsurerFilter}
             placeholder="Filter insurer / TPA"
             menuHeading="Insurers and TPAs"
-            optionLabels={tpaOptionLabels}
             className="w-full sm:w-56"
           />
           {canCreate && (
@@ -562,8 +574,6 @@ export function ClaimsListPage() {
           }}
           wardOptions={departmentOptions}
           insurerOptions={insurerOptions}
-          tpaOptions={tpaOptions}
-          tpaLabels={tpaOptionLabels}
           diagnosisOptions={diagnosisOptions}
         />
       )}
@@ -634,31 +644,17 @@ export function ClaimsListPage() {
                   </div>
                   <div>
                     <label htmlFor="claim-insurer" className="block text-sm font-medium text-slate-700">
-                      Insurer name
+                      Insurer / TPA <span className="text-red-600">*</span>
                     </label>
                     <SmartCombobox
                       id="claim-insurer"
                       value={form.insurer}
                       options={insurerOptions}
                       onChange={(value) => updateForm("insurer", value)}
-                      optionLabels={tpaOptionLabels}
-                      placeholder="Choose or enter an insurer"
-                      menuHeading="Known insurers (or type custom)"
+                      placeholder="Choose or enter the insurer or TPA"
+                      menuHeading="Recorded insurers and TPAs (or type another)"
                     />
                   </div>
-                  <div>
-                    <label htmlFor="claim-tpa" className="block text-sm font-medium text-slate-700">TPA name</label>
-                    <SmartCombobox
-                      id="claim-tpa"
-                      value={form.tpa}
-                      options={tpaOptions}
-                      onChange={(value) => updateForm("tpa", value)}
-                      optionLabels={tpaOptionLabels}
-                      placeholder="Choose or enter a TPA"
-                      menuHeading="Active TPA staff and recorded TPAs"
-                    />
-                  </div>
-                  <p className="text-xs text-slate-500 sm:col-span-2">Enter an insurer or a TPA name; both may be provided when known.</p>
                   <div className="sm:col-span-2">
                     <label className="block text-sm font-medium text-slate-700" htmlFor="provisional-diagnosis">Provisional diagnosis</label>
                     <SmartCombobox

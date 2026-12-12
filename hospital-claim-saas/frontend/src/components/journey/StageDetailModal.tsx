@@ -13,6 +13,7 @@ import { fileKindLabels, stageTitles, type ClaimPrefill, type FileKind, type Jou
 import { documentLabels, fieldWarnings, missingFor } from "../../lib/fieldChecks";
 import { stageSources } from "../../lib/ocr/stageMerge";
 import { extractJourney, readDocument, type ExtractionReport } from "./autoExtract";
+import { DocumentPreview, journeyPreviewItems } from "./DocumentPreview";
 import { EmailThread } from "./EmailThread";
 import { JourneyPath } from "./JourneyPath";
 import { StageActions } from "./StageActions";
@@ -174,9 +175,12 @@ export function StageDetailModal({
   const verifiedStage = detail ? (stage === 1 ? detail.stages[0].state === "VERIFIED" : stage === 2 ? detail.stages[1].state === "COMPLETE" : false) : false;
   const stopped = Boolean(detail?.onHold || detail?.closed);
   const nothingToSave = !dirty && unconfirmed.length === 0;
-  const incomplete = missing.documents.length > 0 || missing.fields.length > 0;
+  // Stage 2 waits for stage 1 to be verified.
+  const waitsForStageOne = stage === 2 && Boolean(detail) && detail!.stages[0].state !== "VERIFIED" && !detail!.closed;
+  const incomplete = waitsForStageOne || missing.documents.length > 0 || missing.fields.length > 0;
   const saveBlocked = stopped || (reviewing ? incomplete || (verifiedStage && nothingToSave) : nothingToSave);
   const saveNote = !reviewing || !detail ? ""
+    : waitsForStageOne ? "Complete & verify Stage 1 (Patient Documentation) first."
     : missing.documents.length ? `Missing required document: ${missing.documents.join(", ")}`
       : missing.fields.length ? `Missing required details: ${missing.fields.join(", ")}`
         : detail.onHold ? "On hold. Resume the journey to save."
@@ -220,8 +224,11 @@ export function StageDetailModal({
     setBusy(state);
     try {
       const { data } = await request();
+      const queued = (data as JourneyDetail & { queuedRequest?: { sent: boolean; to: string; message?: string } }).queuedRequest;
       setDetail(data);
-      setNotice(success);
+      setNotice(queued
+        ? `${success} ${queued.sent ? `The document request was sent to ${queued.to}.` : `The document request to ${queued.to} was not sent: ${queued.message ?? "unknown error"} Send it from stage 2.`}`
+        : success);
       window.dispatchEvent(new CustomEvent("claims-updated"));
       return true;
     } catch (failure) {
@@ -325,7 +332,10 @@ export function StageDetailModal({
     setNotice("");
     setBusy("saving");
     try {
-      const { data } = await axiosClient.put<JourneyDetail>(`${base}/stages/${stage}/fields`, { fields, edited: Object.keys(edited ?? {}) });
+      const { data } = await axiosClient.put<JourneyDetail & { queuedRequest?: { sent: boolean; to: string; message?: string } }>(`${base}/stages/${stage}/fields`, { fields, edited: Object.keys(edited ?? {}) });
+      const queued = data.queuedRequest
+        ? data.queuedRequest.sent ? ` The document request was sent to ${data.queuedRequest.to}.` : ` The document request to ${data.queuedRequest.to} was not sent: ${data.queuedRequest.message ?? "unknown error"} Send it below.`
+        : "";
       setDetail(data);
       setEdited(null);
       window.dispatchEvent(new CustomEvent("claims-updated"));
@@ -334,7 +344,7 @@ export function StageDetailModal({
         setStage(2);
         setSelectedId("");
         setUploadKind("");
-        setNotice("Stage 1 saved and its documents verified. This is stage 2: the hospital's documents.");
+        setNotice(`Stage 1 saved and its documents verified. This is stage 2: the hospital's documents.${queued}`);
       } else if (stage === 2 && data.stages[1].state === "COMPLETE") {
         setNotice(data.stages[0].state === "VERIFIED"
           ? "Stage 2 saved and its documents verified. Stages 1 and 2 are done."
@@ -383,6 +393,8 @@ export function StageDetailModal({
   }
 
   const view = detail?.stages[stage - 1];
+  /** Stage 3's details record the insurer's reply, so there are none to give until the claim has been submitted. */
+  const awaitingSubmission = stage === 3 && detail?.insurerState === "NOT_SUBMITTED";
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 backdrop-blur-[2px]" onMouseDown={(event) => event.target === event.currentTarget && close()}>
@@ -519,7 +531,7 @@ export function StageDetailModal({
                 }}
               />
 
-              <form onSubmit={(event) => void save(event)} className="space-y-2.5 rounded-lg border border-slate-200 p-3">
+              {!awaitingSubmission && <form onSubmit={(event) => void save(event)} className="space-y-2.5 rounded-lg border border-slate-200 p-3">
                 <h4 className="text-xs font-semibold text-slate-800">Stage details</h4>
                 {stage > 2 && <p className="text-[11px] text-slate-500">Reference details read from the documents. Saving them does not change the claim status; use the action above for that.</p>}
                 <div className="grid gap-2.5 sm:grid-cols-2">
@@ -556,7 +568,7 @@ export function StageDetailModal({
                     </div>
                   </div>
                 )}
-              </form>
+              </form>}
 
               <EmailThread key={stage} emails={detail.emails} stage={stage} hiddenCount={detail.hiddenEmails} />
               {detail.claimId && <p className="text-right text-xs"><Link to={`/claims/${detail.claimId}`} onClick={onClose} className="font-medium text-teal-800 underline">Open claim page</Link></p>}
@@ -564,16 +576,7 @@ export function StageDetailModal({
           </div>
         )}
       </section>
-      {fullPreview && previewUrl && current && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/85 p-4" onMouseDown={(event) => { event.stopPropagation(); if (event.target === event.currentTarget) setFullPreview(false); }}>
-          <div className="relative flex max-h-full w-full max-w-5xl justify-center">
-            <button type="button" aria-label="Close document preview" onClick={() => setFullPreview(false)} className="absolute -right-2 -top-2 z-10 rounded-full bg-white p-2 text-slate-700 shadow"><X size={18} /></button>
-            {isPdf
-              ? <iframe src={previewUrl} title={current.originalName} className="h-[85vh] w-full rounded-lg bg-white" />
-              : <img src={previewUrl} alt={current.originalName} className="max-h-[85vh] max-w-full rounded-lg bg-white object-contain" />}
-          </div>
-        </div>
-      )}
+      {fullPreview && current && <DocumentPreview items={journeyPreviewItems(journeyId, files)} startKey={current._id} onClose={() => setFullPreview(false)} />}
     </div>,
     document.body,
   );

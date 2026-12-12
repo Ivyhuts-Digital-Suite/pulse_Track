@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Inbox, RefreshCw, X } from "lucide-react";
-import { createPortal } from "react-dom";
+import { Inbox, RefreshCw } from "lucide-react";
 import { axiosClient } from "../../api/axiosClient";
-import { needsFrame, previewBlob, readableName } from "../../lib/files";
+import { readableName } from "../../lib/files";
+import { DocumentPreview } from "./DocumentPreview";
 import { RegisterPatientModal } from "../patients/RegisterPatientModal";
 import { checkEmail, draftFor, forgetEmail, intakeNote, patientMatch, unreadFiles, type EmailDraft } from "./mailIntake";
 import type { GmailStatus, JourneyEmail, JourneySummary, PatientMatch, StageNumber, SyncResult } from "../../types/journey";
@@ -44,8 +44,7 @@ function UnmatchedRow({ email, journeys, onDone, onGone, onRegister }: RowProps)
   const unread = unreadFiles(email._id);
   // The ID number in the documents says who they are about; without it, the sender's address is the guide.
   const targets = match ? [match] : senderPatients;
-  const [preview, setPreview] = useState<{ name: string; url: string; type: string } | null>(null);
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview.url); }, [preview]);
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const [chosen, setJourneyId] = useState<string | null>(null);
   const [chosenStage, setStage] = useState<StageNumber | null>(null);
   const suggested = suggestions(email, journeys);
@@ -90,17 +89,18 @@ function UnmatchedRow({ email, journeys, onDone, onGone, onRegister }: RowProps)
       .finally(() => { setReading(false); setChecked((value) => value + 1); });
   }
 
-  async function open(index: number): Promise<void> {
-    const name = email.attachments[index].name;
-    setError("");
-    try {
-      const { data } = await axiosClient.get<Blob>(`/gmail/unmatched/${email._id}/attachments/${index}`, { responseType: "blob" });
-      const view = await previewBlob(data);
-      setPreview({ name, url: URL.createObjectURL(view), type: view.type });
-    } catch (failure) {
-      await fail(failure, `"${name}" could not be opened. Click it to try again.`);
-    }
-  }
+  /**
+   * The attachments that can be looked at, for stepping through. Images under 4 KB are signature logos that the
+   * server will not serve, so stepping passes over them.
+   */
+  const previews = email.attachments.flatMap((item, index) => item.skipped || !readableName.test(item.name)
+    || (item.mimeType.startsWith("image/") && item.size < 4096 && openKey !== String(index)) ? [] : [{
+    key: String(index),
+    name: item.name,
+    mimeType: item.mimeType,
+    label: "Email attachment",
+    url: `/gmail/unmatched/${email._id}/attachments/${index}`,
+  }]);
 
   async function act(request: () => Promise<unknown>, message: string): Promise<void> {
     setBusy(true);
@@ -125,7 +125,7 @@ function UnmatchedRow({ email, journeys, onDone, onGone, onRegister }: RowProps)
           {email.attachments.map((item, index) => (
             <li key={`${item.name}-${index}`} className="max-w-full">
               {!item.skipped && readableName.test(item.name)
-                ? <button type="button" disabled={locked} onClick={() => void open(index)} title={`Review ${item.name}`} className="max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700 underline-offset-2 hover:bg-teal-50 hover:underline">{item.name}</button>
+                ? <button type="button" disabled={locked} onClick={() => { setError(""); setOpenKey(String(index)); }} title={`Review ${item.name}`} className="max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700 underline-offset-2 hover:bg-teal-50 hover:underline">{item.name}</button>
                 : <span title={item.name} className="block max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700">{item.name}</span>}
             </li>
           ))}
@@ -170,17 +170,10 @@ function UnmatchedRow({ email, journeys, onDone, onGone, onRegister }: RowProps)
         <button type="button" disabled={locked} onClick={() => void act(() => axiosClient.delete(`/gmail/unmatched/${email._id}`), "Email dismissed.")} className={secondaryClass}>Dismiss</button>
       </div>
       {error && <p role="alert" className="mt-1.5 text-xs text-rose-700">{error}</p>}
-      {preview && createPortal(
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/85 p-4" onMouseDown={(event) => event.target === event.currentTarget && setPreview(null)}>
-          <div role="dialog" aria-modal="true" aria-label={preview.name} className="relative flex max-h-full w-full max-w-5xl justify-center">
-            <button type="button" aria-label="Close document preview" onClick={() => setPreview(null)} className="absolute -right-2 -top-2 z-10 rounded-full bg-white p-2 text-slate-700 shadow"><X size={18} /></button>
-            {needsFrame(preview.type)
-              ? <iframe src={preview.url} title={preview.name} className="h-[85vh] w-full rounded-lg bg-white" />
-              : <img src={preview.url} alt={preview.name} className="max-h-[85vh] max-w-full rounded-lg bg-white object-contain" />}
-          </div>
-        </div>,
-        document.body,
-      )}
+      {openKey !== null && <DocumentPreview items={previews} startKey={openKey} onClose={() => setOpenKey(null)} onFailure={(failure, item) => {
+        setOpenKey(null);
+        void fail(failure, `"${item.name}" could not be opened. Click it to try again.`);
+      }} />}
     </li>
   );
 }
@@ -263,7 +256,7 @@ export function MailPanel({ journeys }: { journeys: JourneySummary[] }) {
           <p className="mt-1 text-xs text-slate-500">Open an attachment to check it, then attach the email to a patient, register a new one, or dismiss it.</p>
           <ul className="mt-2 max-h-96 space-y-2 overflow-y-auto">
             {emails.map((email) => (
-              <UnmatchedRow key={email._id} email={email} journeys={journeys} onGone={removeGone} onRegister={(draft) => setRegistering({ email, draft })} onDone={(message) => { setNotice(message); window.dispatchEvent(new CustomEvent("claims-updated")); void load(); }} />
+              <UnmatchedRow key={email._id} email={email} journeys={journeys} onGone={removeGone} onRegister={(draft) => setRegistering({ email, draft })} onDone={(message) => { setEmails((previous) => previous.filter((item) => item._id !== email._id)); setNotice(message); window.dispatchEvent(new CustomEvent("claims-updated")); void load(); }} />
             ))}
           </ul>
         </details>
@@ -277,6 +270,8 @@ export function MailPanel({ journeys }: { journeys: JourneySummary[] }) {
             attachments: registering.email.attachments,
             reread: () => draftFor(registering.email),
             onGone: (message) => { forgetEmail(registering.email._id); removeGone(registering.email._id, message); },
+            // Only this email leaves the queue; others from the same sender stay for review.
+            onFiled: () => { forgetEmail(registering.email._id); setEmails((previous) => previous.filter((item) => item._id !== registering.email._id)); },
           }}
           onClose={() => { setRegistering(null); void load().catch(() => undefined); }}
           onRegistered={(message) => { setNotice(message ?? "Patient registered and the email's documents filed."); void load(); }}

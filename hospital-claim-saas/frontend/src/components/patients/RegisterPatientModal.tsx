@@ -27,8 +27,6 @@ interface Props {
   onRegistered: (message?: string) => void;
   wardOptions?: string[];
   insurerOptions?: string[];
-  tpaOptions?: string[];
-  tpaLabels?: ReadonlyMap<string, string>;
   diagnosisOptions?: string[];
   /** Set when registering from a waiting email; the form starts with what its documents say. */
   fromEmail?: {
@@ -40,6 +38,8 @@ interface Props {
     reread: () => Promise<EmailDraft>;
     /** The email turned out to have been filed or dismissed elsewhere. */
     onGone: (message: string) => void;
+    /** Called once the email is filed on a patient, so that its list can drop it at once. */
+    onFiled?: () => void;
   };
 }
 
@@ -89,7 +89,7 @@ function formatEditableAadhaar(value: string): string {
   return digits.replace(/(\d{4})(?=\d)/g, "$1 ").trim();
 }
 
-export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _wardOptions, insurerOptions: _insurerOptions, tpaOptions: _tpaOptions, tpaLabels: _tpaLabels, diagnosisOptions: _diagnosisOptions, fromEmail }: Props) {
+export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _wardOptions, insurerOptions: _insurerOptions, diagnosisOptions: _diagnosisOptions, fromEmail }: Props) {
   const [patient, setPatient] = useState<PatientData>(() => {
     const draft = fromEmail?.draft;
     return {
@@ -492,7 +492,7 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
       return;
     }
     const request = hospitalEmail ? { requestHospital: true, hospitalEmail } : { requestHospital: false };
-    const notRequested = "The request to the hospital was not sent. Send it from stage 2.";
+    const notRequested = "The request to the hospital could not be arranged. Send it from stage 2 once stage 1 is verified.";
     setSubmitting(true);
     setError("");
     try {
@@ -509,7 +509,7 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
       };
       if (!fromEmail) {
         const { data } = await axiosClient.post<{ hospitalRequest: string }>("/patients", { ...details, ...request });
-        if (hospitalEmail && data.hospitalRequest !== "SENT") {
+        if (hospitalEmail && data.hospitalRequest !== "QUEUED") {
           // The pages that opened this form close it when told, so they are told once the warning has been read.
           window.dispatchEvent(new CustomEvent("claims-updated"));
           setFinished(true);
@@ -523,7 +523,8 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
         // A detail the documents offered and the operator removed must not be filled in again.
         const cleared = policyInputs.map(({ key }) => key).filter((key) => fromEmail.draft.fields[key] && !policy[key].trim());
         const { data } = await axiosClient.post<{ journeyId: string; patientId: string; filed: boolean; filingError?: string; hospitalRequest: string }>(`/gmail/unmatched/${fromEmail.id}/register`, { patient: details, fields: { ...reviewed, patientName: details.fullName }, cleared, reviewed: true, ...request });
-        const hospitalError = hospitalEmail && data.hospitalRequest !== "SENT" ? ` ${notRequested}` : "";
+        const hospitalError = hospitalEmail && data.hospitalRequest !== "QUEUED" ? ` ${notRequested}` : "";
+        if (data.filed) fromEmail.onFiled?.();
         let replacementError = "";
         if (replacement) {
           try {
@@ -562,6 +563,7 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
     try {
       await axiosClient.post(`/gmail/unmatched/${fromEmail.id}/attach`, { patientId: unfiled, newEpisode: false });
       clearMatch(fromEmail.id);
+      fromEmail.onFiled?.();
       window.dispatchEvent(new CustomEvent("claims-updated"));
       onRegistered("The email's documents are now filed on stage 1.");
       onClose();
@@ -582,6 +584,7 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
       if (fromEmail) {
         const { data } = await axiosClient.post<{ journeyId: string; newEpisode: boolean }>(`/gmail/unmatched/${fromEmail.id}/attach`, { patientId: duplicate.patientId, newEpisode });
         clearMatch(fromEmail.id);
+        fromEmail.onFiled?.();
         const notice = `Email attached to ${name}${data.newEpisode ? " on a new claim journey" : ""}. Verify the documents on stage 1.`;
         if (replacement) {
           try {
@@ -733,8 +736,8 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
           </fieldset>
           {asking ? (
           <div role="group" aria-label="Document request to the hospital" className="border-t border-amber-200 bg-amber-50 px-6 py-3.5">
-            <p className="text-sm font-semibold text-slate-900">Send the document request to the hospital?</p>
-            <p className="mt-0.5 text-xs text-slate-600">It asks for diagnosis reports, clinical notes and the itemized bill, and shows the patient's name with only the last four digits of the ID number.</p>
+            <p className="text-sm font-semibold text-slate-900">Ask the hospital for its documents?</p>
+            <p className="mt-0.5 text-xs text-slate-600">Stage 2 follows stage 1, so the email goes by itself once Stage 1 (Patient Documentation) is verified. It asks for the diagnosis reports, clinical notes and itemized bill still missing, and shows the patient's name with only the last four digits of the ID number.</p>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
               {asking.hospitals.length > 1 ? (
                 <select aria-label="Hospital to write to" value={asking.chosen} onChange={(event) => setAsking({ ...asking, chosen: event.target.value })} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs">
@@ -744,7 +747,7 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => setAsking(null)} className={secondaryClass}>Back</button>
                 <button type="button" onClick={() => void save("")} className={secondaryClass}>Register Without Sending</button>
-                <button type="button" onClick={() => void save(asking.chosen)} className="rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800">Register &amp; Send Request</button>
+                <button type="button" onClick={() => void save(asking.chosen)} className="rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800">Register &amp; Request After Stage 1</button>
               </div>
             </div>
           </div>

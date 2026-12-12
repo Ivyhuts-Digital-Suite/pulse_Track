@@ -15,7 +15,10 @@ const waitingLabels = { HOSPITAL: "Waiting on hospital", INSURER: "Waiting on in
 
 const taskClass = "inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full bg-teal-600 px-2.5 py-1 text-[10px] font-semibold text-white shadow-sm transition hover:bg-teal-700";
 
-function JourneyCard({ journey, onOpen }: { journey: JourneySummary; onOpen: (stage: StageNumber) => void }) {
+function JourneyCard({ journey, asAdmin, onOpen }: { journey: JourneySummary; asAdmin: boolean; onOpen: (stage: StageNumber) => void }) {
+  // The administrator can take any step, but it belongs to a desk, and that is what they are shown.
+  const stepping = asAdmin && journey.isMyTurn;
+  const mine = journey.isMyTurn && !asAdmin;
   return (
     <article className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -44,14 +47,16 @@ function JourneyCard({ journey, onOpen }: { journey: JourneySummary; onOpen: (st
           )}
           {journey.onHold
             ? <span className="rounded-full bg-slate-200 px-2.5 py-1 text-[10px] font-semibold text-slate-800" title={journey.holdReason ?? undefined}>On hold: {journey.holdReason}</span>
-            : journey.isMyTurn
+            : mine
             ? <span className="rounded-full bg-teal-600 px-2.5 py-1 text-[10px] font-semibold text-white">Your action</span>
             : journey.waitingOn
               ? <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-semibold text-amber-900">{waitingLabels[journey.waitingOn]}</span>
               : journey.pendingDepartment && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-medium text-slate-600">Task pending at {roleLabels[journey.pendingDepartment]}</span>}
-          {!journey.waitingOn && !journey.onHold && <span className={`max-w-xs text-[11px] leading-tight ${journey.isMyTurn ? "font-semibold text-slate-800" : "text-slate-500"}`}>{journey.task}</span>}
-          {journey.isMyTurn
+          {!journey.waitingOn && !journey.onHold && <span className={`max-w-xs text-[11px] leading-tight ${mine ? "font-semibold text-slate-800" : "text-slate-500"}`}>{journey.task}</span>}
+          {mine
             ? <button type="button" onClick={() => onOpen(journey.currentStage)} className={taskClass}>Go to task →</button>
+            : stepping
+            ? <button type="button" onClick={() => onOpen(journey.currentStage)} className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-teal-600 bg-white px-2.5 py-1 text-[10px] font-semibold text-teal-700 transition hover:bg-teal-50">Do it on your own</button>
             : <button type="button" onClick={() => onOpen(journey.currentStage)} className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[10px] font-semibold text-slate-600 transition hover:bg-slate-50">View →</button>}
         </div>
       </div>
@@ -139,7 +144,7 @@ export function PatientClaimJourney({ onStartClaim }: { onStartClaim?: (patientR
         </div>
       ) : (
         <div className="space-y-3">
-          {filtered.map((journey) => <JourneyCard key={journey.journeyId} journey={journey} onOpen={(stage) => setOpen({ journeyId: journey.journeyId, stage })} />)}
+          {filtered.map((journey) => <JourneyCard key={journey.journeyId} journey={journey} asAdmin={user?.role === "ADMIN"} onOpen={(stage) => setOpen({ journeyId: journey.journeyId, stage })} />)}
         </div>
       )}
 

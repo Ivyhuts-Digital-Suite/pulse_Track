@@ -6,6 +6,7 @@ import { journeyFileContent } from "../journeys/journey.files";
 import type { StageNumber } from "../journeys/journey.types";
 import { mailGateway } from "./gmail.client";
 import { buildRawMail, maskIds } from "./gmail.compose";
+import { noteSentEmail } from "./gmail.sent";
 
 // Gmail accepts 25 MB per message; encoding adds roughly a third.
 const maximumTotalSize = 17 * 1024 * 1024;
@@ -23,6 +24,8 @@ export interface JourneyMail {
   uhid: string;
   to: string;
   recipientType: SenderType;
+  /** What the email is for, as the confirmation on screen words it. */
+  purpose: string;
   stage: StageNumber;
   subject: string;
   body: string;
@@ -63,6 +66,7 @@ export async function sendJourneyMail(mail: JourneyMail, client: Queryable): Pro
     console.error("Gmail send failed", error instanceof Error ? error.message : error);
     throw new MailSendError("Gmail did not accept the message. Check the Gmail connection and try again.");
   }
+  noteSentEmail({ recipient: mail.recipientType, to: mail.to, purpose: mail.purpose });
 
   await insertEmail({
     hospitalId: mail.journey.hospitalId,

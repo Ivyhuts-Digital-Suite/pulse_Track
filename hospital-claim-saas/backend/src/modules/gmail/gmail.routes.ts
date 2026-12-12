@@ -23,6 +23,7 @@ import {
   watch,
   webhook,
 } from "./gmail.controller";
+import { mailbox, mailboxAttachment, mailboxSeen, mailboxUnseen } from "./gmail.mailbox";
 
 const router = Router();
 // Google calls these two; each checks its own secret.
@@ -31,6 +32,10 @@ router.post("/webhook", webhook);
 
 router.use(requireAuth);
 router.get("/status", gmailStatus);
+router.get("/mailbox", allowRoles(UserRole.ADMIN, UserRole.TPA_DESK, UserRole.CLINICAL), requireGmailAccount, mailbox);
+router.get("/mailbox/unseen", allowRoles(UserRole.ADMIN, UserRole.TPA_DESK, UserRole.CLINICAL), requireGmailAccount, mailboxUnseen);
+router.post("/mailbox/seen", allowRoles(UserRole.ADMIN, UserRole.TPA_DESK, UserRole.CLINICAL), requireGmailAccount, mailboxSeen);
+router.get("/mailbox/:id/attachments/:index", allowRoles(UserRole.ADMIN, UserRole.TPA_DESK, UserRole.CLINICAL), requireGmail, mailboxAttachment);
 router.get("/auth-url", allowRoles(UserRole.ADMIN), requireGmailAccount, authUrl);
 router.post("/sync", requireGmail, sync);
 router.post("/sync/auto", requireGmail, liveSync);

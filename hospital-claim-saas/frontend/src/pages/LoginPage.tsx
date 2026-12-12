@@ -1,7 +1,7 @@
 import axios from "axios";
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import { Activity } from "lucide-react";
+import { Activity, Loader2 } from "lucide-react";
 import { QuickReferenceGuide } from "../components/auth/QuickReferenceGuide";
 import { useAuth } from "../context/AuthContext";
 import { demoStaffAccounts, isDemoStaffAccount } from "../data/demoStaff";
@@ -13,10 +13,29 @@ export function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  /** The demo account being signed in with, while it is. */
+  const [signingIn, setSigningIn] = useState("");
   if (user) return <Navigate to="/" replace />;
 
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    await signIn(email, password);
+  }
+
+  /** Fills the form with a demo account and signs in with it at once. */
+  async function signInAs(account: string): Promise<void> {
+    if (signingIn) return;
+    setEmail(account);
+    setPassword("Password@123");
+    setSigningIn(account);
+    try {
+      await signIn(account, "Password@123");
+    } finally {
+      setSigningIn("");
+    }
+  }
+
+  async function signIn(email: string, password: string): Promise<void> {
     setError("");
     try {
       await login(email, password);
@@ -60,7 +79,7 @@ export function LoginPage() {
               <input required type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2" />
             </label>
             {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-            <button type="submit" className="w-full rounded-lg bg-teal-700 py-2.5 font-semibold text-white transition hover:bg-teal-800">Sign in to Pulse Track</button>
+            <button type="submit" disabled={Boolean(signingIn)} className="w-full rounded-lg bg-teal-700 py-2.5 font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60">Sign in to Pulse Track</button>
           </form>
 
           <div className="mt-6 border-t border-slate-100 pt-5">
@@ -70,13 +89,12 @@ export function LoginPage() {
                 <button
                   key={account.email}
                   type="button"
-                  onClick={() => {
-                    setEmail(account.email);
-                    setPassword("Password@123");
-                    setError("");
-                  }}
-                  className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 transition hover:border-teal-600 hover:bg-teal-50 hover:text-teal-800"
+                  disabled={Boolean(signingIn)}
+                  aria-busy={signingIn === account.email}
+                  onClick={() => void signInAs(account.email)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 transition hover:border-teal-600 hover:bg-teal-50 hover:text-teal-800 disabled:cursor-not-allowed disabled:opacity-60"
                 >
+                  {signingIn === account.email && <Loader2 aria-hidden="true" size={14} className="animate-spin" />}
                   {roleLabels[account.role]}
                   {isDemoStaffAccount(account) && " (Demo Account)"}
                 </button>

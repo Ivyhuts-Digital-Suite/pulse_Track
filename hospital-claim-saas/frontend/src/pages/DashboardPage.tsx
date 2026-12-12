@@ -9,7 +9,7 @@ import { RegisterPatientModal } from "../components/patients/RegisterPatientModa
 import { errorMessage } from "../components/journey/ui";
 import type { ClaimCase } from "../types";
 import type { StaffAccount } from "../data/demoStaff";
-import { getDiagnosisOptions, getPayerOptions, getTpaOptionLabels, getTpaOptions, getWardDepartmentOptions, idProofTypes } from "../data/claimOptions";
+import { getDiagnosisOptions, getPayerOptions, getWardDepartmentOptions, idProofTypes } from "../data/claimOptions";
 import { SmartCombobox } from "../components/SmartCombobox";
 
 interface RegisteredPatient {
@@ -35,7 +35,6 @@ interface DashboardClaimForm {
   admissionDate: string;
   wardDepartment: string;
   insurer: string;
-  tpa: string;
   diagnosis: string;
   estimatedAmount: string;
   policyNumber: string;
@@ -62,8 +61,6 @@ export function DashboardPage() {
 
   const wardOptions = useMemo(() => getWardDepartmentOptions(staff), [staff]);
   const insurerOptions = useMemo(() => getPayerOptions(staff, claims), [staff, claims]);
-  const tpaOptions = useMemo(() => getTpaOptions(staff, claims), [staff, claims]);
-  const tpaLabels = useMemo(() => getTpaOptionLabels(staff), [staff]);
   const diagnosisOptions = useMemo(() => getDiagnosisOptions(claims), [claims]);
 
   const active = journeys.filter((journey) => !journey.closed);
@@ -84,12 +81,11 @@ export function DashboardPage() {
       age: patient.age === undefined ? "" : String(patient.age),
       gender: patient.gender ?? "",
       address: patient.address ?? "",
-      idProofType: "",
+      idProofType: prefill.idProofType ?? "",
       consentSigned: false,
       admissionDate: new Date().toISOString().slice(0, 10),
       wardDepartment: "",
       insurer: prefill.insurer ?? "",
-      tpa: "",
       diagnosis: prefill.diagnosis ?? "",
       estimatedAmount: prefill.estimatedAmount ?? "",
       policyNumber: prefill.policyNumber ?? "",
@@ -100,8 +96,8 @@ export function DashboardPage() {
 
   async function submitStartClaim(): Promise<void> {
     if (!claimForm) return;
-    if (!claimForm.insurer.trim() && !claimForm.tpa.trim()) {
-      setClaimError("Enter an insurer or TPA name.");
+    if (!claimForm.insurer.trim()) {
+      setClaimError("Enter the insurer or TPA.");
       return;
     }
     setClaimSubmitting(true);
@@ -126,7 +122,6 @@ export function DashboardPage() {
         },
         policy: {
           ...(claimForm.insurer ? { insurer: claimForm.insurer } : {}),
-          ...(claimForm.tpa ? { tpa: claimForm.tpa } : {}),
           policyNumber: claimForm.policyNumber.trim(),
         },
       });
@@ -172,8 +167,6 @@ export function DashboardPage() {
           }}
           wardOptions={wardOptions}
           insurerOptions={insurerOptions}
-          tpaOptions={tpaOptions}
-          tpaLabels={tpaLabels}
           diagnosisOptions={diagnosisOptions}
         />
       )}
@@ -201,8 +194,7 @@ export function DashboardPage() {
                 <label className="text-sm font-medium sm:col-span-2">Residential Address<textarea value={claimForm.address} readOnly className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2" /></label>
                 <label className="text-sm font-medium">Admission Date *<input required type="date" value={claimForm.admissionDate} onChange={(event) => setClaimForm((previous) => previous && ({ ...previous, admissionDate: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" /></label>
                 <div><label htmlFor="dashboard-ward" className="text-sm font-medium">Ward / Department</label><SmartCombobox id="dashboard-ward" value={claimForm.wardDepartment} options={wardOptions} onChange={(value) => setClaimForm((previous) => previous && ({ ...previous, wardDepartment: value }))} placeholder="Choose or enter a ward" /></div>
-                <div><label htmlFor="dashboard-insurer" className="text-sm font-medium">Insurer / TPA Name</label><SmartCombobox id="dashboard-insurer" value={claimForm.insurer} options={insurerOptions} optionLabels={tpaLabels} onChange={(value) => setClaimForm((previous) => previous && ({ ...previous, insurer: value }))} placeholder="Choose or enter insurer" /></div>
-                <div><label htmlFor="dashboard-tpa" className="text-sm font-medium">TPA Name</label><SmartCombobox id="dashboard-tpa" value={claimForm.tpa} options={tpaOptions} optionLabels={tpaLabels} onChange={(value) => setClaimForm((previous) => previous && ({ ...previous, tpa: value }))} placeholder="Choose or enter TPA" /></div>
+                <div><label htmlFor="dashboard-insurer" className="text-sm font-medium">Insurer / TPA</label><SmartCombobox id="dashboard-insurer" value={claimForm.insurer} options={insurerOptions} onChange={(value) => setClaimForm((previous) => previous && ({ ...previous, insurer: value }))} placeholder="Choose or enter the insurer or TPA" /></div>
                 <div className="sm:col-span-2"><label htmlFor="dashboard-diagnosis" className="text-sm font-medium">Provisional Diagnosis</label><SmartCombobox id="dashboard-diagnosis" value={claimForm.diagnosis} options={diagnosisOptions} onChange={(value) => setClaimForm((previous) => previous && ({ ...previous, diagnosis: value }))} placeholder="Choose or enter diagnosis" /></div>
                 <label className="text-sm font-medium sm:col-span-2">Policy Number<input maxLength={80} value={claimForm.policyNumber} onChange={(event) => setClaimForm((previous) => previous && ({ ...previous, policyNumber: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" /></label>
                 <label className="text-sm font-medium sm:col-span-2">Estimated Claim Amount *<input required type="number" min="0" step="0.01" value={claimForm.estimatedAmount} onChange={(event) => setClaimForm((previous) => previous && ({ ...previous, estimatedAmount: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" /></label>

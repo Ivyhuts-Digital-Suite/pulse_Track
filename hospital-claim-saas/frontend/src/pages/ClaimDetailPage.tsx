@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { axiosClient } from "../api/axiosClient";
+import { DocumentPreview, journeyPreviewItems } from "../components/journey/DocumentPreview";
 import { JourneyPath } from "../components/journey/JourneyPath";
 import { StageDetailModal } from "../components/journey/StageDetailModal";
 import { formatAmount as formatMoney } from "../components/journey/ui";
@@ -20,6 +21,12 @@ function formatAmount(value: number | undefined): string {
     : new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(value);
 }
 
+/** Claims made before there was one "Insurer / TPA" field can hold two names. Both are shown when they differ. */
+function joinNames(...names: unknown[]): string {
+  const present = names.filter((name): name is string => typeof name === "string" && Boolean(name.trim()));
+  return [...new Map(present.map((name) => [name.trim().toLocaleLowerCase(), name.trim()])).values()].join(" / ");
+}
+
 export function ClaimDetailPage() {
   const { id = "" } = useParams();
   const [searchParams] = useSearchParams();
@@ -27,6 +34,7 @@ export function ClaimDetailPage() {
   const [journey, setJourney] = useState<JourneyDetail | null>(null);
   const [openStage, setOpenStage] = useState<StageNumber | null>(() => stageNumbers.find((stage) => String(stage) === searchParams.get("stage")) ?? null);
   const [version, setVersion] = useState(0);
+  const [previewId, setPreviewId] = useState("");
   const [error, setError] = useState("");
   const loadClaim = useCallback(async () => {
     try {
@@ -64,15 +72,10 @@ export function ClaimDetailPage() {
     assessmentData?.diagnosis ||
     claim.encounter.diagnosis ||
     "Not recorded";
-  const insurer = assessmentData?.insurerName || registeredData?.insurerName || claim.policy.insurer ||
-    registeredData?.tpaName || claim.policy.tpa;
-  const tpa = assessmentData?.tpaName || registeredData?.tpaName || claim.policy.tpa ||
-    registeredData?.insurerName || claim.policy.insurer;
-  const insurerTpa = [...new Map([
-    insurer,
-    tpa,
-  ].filter((value): value is string => Boolean(value?.trim()))
-    .map((value) => [value.toLocaleLowerCase(), value])).values()].join(" / ") || "Not recorded";
+  const insurerTpa = joinNames(
+    assessmentData?.insurerName || registeredData?.insurerName || claim.policy.insurer,
+    assessmentData?.tpaName || registeredData?.tpaName || claim.policy.tpa,
+  ) || "Not recorded";
   const policyNumber = assessmentData?.policyNumber || registeredData?.policyNumber || claim.policy.policyNumber;
   const approvedAmount = journey.approvedAmount ?? claim.stageData?.preAuthorize?.approvedAmount;
   const completedStageData = workflowStages
@@ -120,7 +123,7 @@ export function ClaimDetailPage() {
                   <h3 className="font-semibold text-slate-900">{config.label}</h3>
                   <dl className="mt-3 grid gap-x-5 gap-y-3 sm:grid-cols-2">
                     {config.fields.map((field) => {
-                      const value = data?.[field.key];
+                      const value = field.key === "insurerName" ? joinNames(data?.insurerName, data?.tpaName) : data?.[field.key];
                       if (value === undefined || value === "") return null;
                       const displayValue = typeof value === "boolean"
                         ? value ? "Yes" : "No"
@@ -155,7 +158,7 @@ export function ClaimDetailPage() {
                       <p className="break-all text-sm font-medium text-slate-800">{file.originalName}</p>
                       <p className="text-xs text-slate-500">{fileKindLabels[file.kind]} · {stageShortTitles[file.stage]} · {file.source === "EMAIL" ? "Received via Gmail" : "Uploaded by Operator"}{file.storage === "DRIVE" ? " · Google Drive" : ""}{file.verified ? " · Verified" : ""}</p>
                     </div>
-                    <button type="button" onClick={() => setOpenStage(file.stage)} className="shrink-0 rounded-md border border-teal-600 bg-teal-50/40 px-3 py-1.5 text-xs font-medium text-teal-700 hover:bg-teal-600 hover:text-white">Open</button>
+                    <button type="button" onClick={() => setPreviewId(file._id)} aria-label={`Preview ${file.originalName}`} className="shrink-0 rounded-md border border-teal-600 bg-teal-50/40 px-3 py-1.5 text-xs font-medium text-teal-700 hover:bg-teal-600 hover:text-white">Preview</button>
                   </li>
                 ))}
               </ul>
@@ -167,8 +170,7 @@ export function ClaimDetailPage() {
               <div><dt className="text-slate-500">Admission</dt><dd className="mt-1">{new Date(claim.encounter.admissionDate).toLocaleDateString()}</dd></div>
               <div><dt className="text-slate-500">Ward</dt><dd className="mt-1">{claim.encounter.wardDepartment || "Not recorded"}</dd></div>
               <div><dt className="text-slate-500">Diagnosis</dt><dd className="mt-1">{diagnosis}</dd></div>
-              <div><dt className="text-slate-500">Insurer</dt><dd className="mt-1">{insurer || "Not recorded"}</dd></div>
-              <div><dt className="text-slate-500">TPA</dt><dd className="mt-1">{tpa || "Not recorded"}</dd></div>
+              <div><dt className="text-slate-500">Insurer / TPA</dt><dd className="mt-1">{insurerTpa}</dd></div>
               <div><dt className="text-slate-500">Policy number</dt><dd className="mt-1">{policyNumber || "Not recorded"}</dd></div>
               <div><dt className="text-slate-500">Estimated claim amount</dt><dd className="mt-1">{formatAmount(claim.encounter.estimatedAmount)}</dd></div>
               <div><dt className="text-slate-500">Approved amount</dt><dd className="mt-1">{formatAmount(approvedAmount)}</dd></div>
@@ -177,6 +179,7 @@ export function ClaimDetailPage() {
         </div>
         <div className="space-y-5"><CaseChatbox caseId={claim._id} /><AuditTimeline key={version} caseId={claim._id} /></div>
       </div>
+      {previewId && <DocumentPreview items={journeyPreviewItems(journey.journeyId, journey.files)} startKey={previewId} onClose={() => setPreviewId("")} />}
       {openStage && <StageDetailModal journeyId={journey.journeyId} initialStage={openStage} onClose={() => setOpenStage(null)} />}
     </div>
   );

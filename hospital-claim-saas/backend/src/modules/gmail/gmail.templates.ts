@@ -25,13 +25,38 @@ const patientLines = (subject: MailSubject): string => [
   subject.claimNumber ? `Claim: ${subject.claimNumber}` : "",
 ].filter(Boolean).join("\n");
 
-export function hospitalRequestMail(subject: MailSubject) {
-  return compose(subject, `Documents required for ${subject.patientName}`, [
+export interface DocumentNeeds {
+  /** Labels of the documents still needed, in order. */
+  missing: string[];
+  /** Labels of the documents already received. */
+  received: string[];
+}
+
+const numbered = (items: string[]): string => items.map((item, index) => `${index + 1}. ${item}`).join("\n");
+
+export function hospitalRequestMail(subject: MailSubject, needs: DocumentNeeds = { missing: ["Diagnosis reports", "Clinical notes", "Itemized hospital bill"], received: [] }) {
+  const some = needs.received.length > 0;
+  return compose(subject, `${some ? "Missing documents" : "Documents required"} for ${subject.patientName}`, [
     "Dear Team,",
-    "Please send the following documents for this patient so that the insurance claim can be prepared:",
-    "1. Diagnosis reports\n2. Clinical notes\n3. Itemized hospital bill",
+    some
+      ? "Thank you for the documents sent so far. To prepare the insurance claim, please send the following documents that are still missing:"
+      : "Please send the following documents for this patient so that the insurance claim can be prepared:",
+    numbered(needs.missing),
+    some ? `Already received: ${needs.received.join(", ")}.` : undefined,
     patientLines(subject),
     "Regards,\nInsurance Desk",
+  ]);
+}
+
+/** Asks the patient for the stage 1 documents that have not arrived. */
+export function patientDocumentsMail(subject: MailSubject, needs: DocumentNeeds) {
+  return compose(subject, `Documents needed for your insurance claim`, [
+    `Dear ${subject.patientName},`,
+    "To process your cashless insurance claim, please reply to this email with the following documents:",
+    numbered(needs.missing),
+    needs.received.length > 0 ? `Already received: ${needs.received.join(", ")}.` : undefined,
+    "A clear photo or a PDF of each document is fine.",
+    "Regards,\nHospital Insurance Desk",
   ]);
 }
 

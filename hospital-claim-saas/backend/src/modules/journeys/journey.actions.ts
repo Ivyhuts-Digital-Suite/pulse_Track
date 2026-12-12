@@ -10,11 +10,11 @@ import { WorkflowStage } from "../../types/workflow.types";
 import { recordAuditEvent } from "../audit/audit.service";
 import { gmailAccess } from "../gmail/gmail.access";
 import { MailSendError, sendJourneyMail, type JourneyMail } from "../gmail/gmail.send";
-import { approvalNoticeMail, denialNoticeMail, hospitalRequestMail, insurerSubmissionMail, queryReplyMail, settlementNoticeMail, type MailSubject } from "../gmail/gmail.templates";
+import { approvalNoticeMail, denialNoticeMail, hospitalRequestMail, insurerSubmissionMail, patientDocumentsMail, queryReplyMail, settlementNoticeMail, type DocumentNeeds, type MailSubject } from "../gmail/gmail.templates";
 import { isIdCard } from "./journey.idcards";
 import { claimNumber, patientEmailOf } from "./journey.service";
 import { canEditStage, deriveJourney, hospitalStage, insurerState, patientBalance, patientStage } from "./journey.state";
-import type { InsurerProgress, JourneyData, NoticeKind, StageNumber } from "./journey.types";
+import { kindLabels, requiredHospitalKinds, requiredPatientKinds, type FileKind, type InsurerProgress, type JourneyData, type NoticeKind, type StageNumber } from "./journey.types";
 
 export class ActionError extends Error {
   constructor(readonly status: number, message: string) {
@@ -30,6 +30,7 @@ const text = z.string().trim().max(2000);
 
 const schemas = {
   requestHospital: z.object({ to: optionalEmail, send: z.boolean() }).strict(),
+  requestPatient: z.object({ to: optionalEmail }).strict(),
   submitInsurer: z.object({
     to: optionalEmail,
     send: z.boolean(),
@@ -67,6 +68,7 @@ export type ActionName = keyof typeof schemas;
 
 export const actionStages: Record<ActionName, StageNumber> = {
   setPatientEmail: 1,
+  requestPatient: 1,
   requestHospital: 2,
   submitInsurer: 3,
   decide: 3,
@@ -116,6 +118,20 @@ async function deliver(context: Context, mail: Omit<JourneyMail, "journey" | "cl
   await sendJourneyMail({ ...mail, journey: context.journey, claim: context.claim, uhid: mailSubject(context).uhid }, context.client);
 }
 
+/** The required documents of a stage that have arrived and those still missing, by label. */
+export function documentNeeds(files: Array<{ stage: number; kind: FileKind; stored: boolean }>, stage: 1 | 2): DocumentNeeds {
+  const required = stage === 1 ? requiredPatientKinds : requiredHospitalKinds;
+  const has = (kind: FileKind) => files.some((file) => file.stage === stage && file.kind === kind && file.stored);
+  const label = (kind: FileKind) => kindLabels[kind] ?? kind;
+  return { missing: required.filter((kind) => !has(kind)).map(label), received: required.filter(has).map(label) };
+}
+
+export const stageOneFirst = "Complete & verify Stage 1 (Patient Documentation) first.";
+
+function stageOneVerified(context: Context): boolean {
+  return patientStage({ hasClaim: Boolean(context.claim), claimClosed: Boolean(context.claim?.isClosed), data: context.data, files: context.files }) === "VERIFIED";
+}
+
 function requireClaim(context: Context): ClaimRecord {
   if (!context.claim) throw new ActionError(409, "Create and confirm the claim first.");
   return context.claim;
@@ -124,6 +140,8 @@ function requireClaim(context: Context): ClaimRecord {
 function history(insurer: InsurerProgress | undefined, event: string, note?: string): InsurerProgress["history"] {
   return [...(insurer?.history ?? []), { at: new Date().toISOString(), event, ...(note ? { note } : {}) }].slice(-50);
 }
+
+const noticePurposes: Record<NoticeKind, string> = { approval: "claim approval notice", settlement: "claim settlement notice", rejection: "claim rejection notice" };
 
 /** Emails the patient the outcome of their claim, once. */
 async function emailPatient(context: Context, kind: NoticeKind): Promise<void> {
@@ -147,7 +165,7 @@ async function emailPatient(context: Context, kind: NoticeKind): Promise<void> {
     : kind === "settlement"
       ? settlementNoticeMail(subject, { paid: data.collection?.insuranceAmount, utr: data.collection?.utr, patientPaid: data.collection?.patientAmount, receiptNo: data.collection?.receiptNo })
       : denialNoticeMail(subject, { partial: false, reason: data.insurer?.reason ?? "Not stated", payable, claimed });
-  await deliver(context, { to, recipientType: "PATIENT", stage: kind === "approval" ? 3 : kind === "rejection" ? 5 : 6, ...mail });
+  await deliver(context, { to, recipientType: "PATIENT", purpose: noticePurposes[kind], stage: kind === "approval" ? 3 : kind === "rejection" ? 5 : 6, ...mail });
 
   const at = new Date().toISOString();
   data.notices = { ...data.notices, [kind]: { status: "SENT", at, to } };
@@ -177,10 +195,24 @@ const handlers: Handlers = {
     if (context.patient) await setPatientEmail(context.patient._id, context.journey.hospitalId, input.email, context.client);
   },
 
+  async requestPatient(context, input) {
+    if (stageOneVerified(context)) throw new ActionError(409, "The patient's documents are already verified.");
+    const needs = documentNeeds(context.files, 1);
+    if (needs.missing.length === 0) throw new ActionError(409, "All the patient's documents have been received. Save stage 1 to verify them.");
+    const to = input.to || patientEmailOf({ ...context.journey, data: context.data }, context.patient) || "";
+    if (!to) throw new ActionError(400, "Save the patient's email address first.");
+    await deliver(context, { to, recipientType: "PATIENT", purpose: "missing documents request", stage: 1, ...patientDocumentsMail(mailSubject(context), needs) });
+    context.data.patientRequest = { requestedAt: new Date().toISOString(), requestedTo: to };
+  },
+
   async requestHospital(context, input) {
+    // Stage 2 follows stage 1. Hospital mail that comes early is still filed; only asking for it waits.
+    if (!stageOneVerified(context)) throw new ActionError(409, stageOneFirst);
     if (input.send) {
-      const mail = hospitalRequestMail(mailSubject(context));
-      await deliver(context, { to: input.to ?? "", recipientType: "HOSPITAL", stage: 2, ...mail });
+      const needs = documentNeeds(context.files, 2);
+      if (needs.missing.length === 0) throw new ActionError(409, "All the hospital documents have been received. Save stage 2 to verify them.");
+      const mail = hospitalRequestMail(mailSubject(context), needs);
+      await deliver(context, { to: input.to ?? "", recipientType: "HOSPITAL", purpose: "medical documents request", stage: 2, ...mail });
     }
     context.data.hospital = {
       requestedAt: new Date().toISOString(),
@@ -212,7 +244,7 @@ const handlers: Handlers = {
         documents: files.map((file) => file.originalName),
         note: input.note,
       });
-      await deliver(context, { to: input.to ?? "", recipientType: "INSURER", stage: 3, files, ...mail });
+      await deliver(context, { to: input.to ?? "", recipientType: "INSURER", purpose: "claim submission", stage: 3, files, ...mail });
     }
     data.insurer = {
       state: "SUBMITTED",
@@ -304,6 +336,7 @@ const handlers: Handlers = {
       await deliver(context, {
         to: input.to || insurer.submittedTo || "",
         recipientType: "INSURER",
+        purpose: "reply to the insurer's query",
         stage: 3,
         files,
         thread: previous ? { threadId: previous.threadId, rfcMessageId: previous.rfcMessageId, subject: previous.subject } : undefined,
@@ -347,7 +380,7 @@ const handlers: Handlers = {
         approved: data.insurer?.approvedAmount,
         claimed: data.insurer?.claimedAmount,
       });
-      await deliver(context, { to, recipientType: "PATIENT", stage: 5, ...mail });
+      await deliver(context, { to, recipientType: "PATIENT", purpose: state === "PARTIAL" ? "partial approval and amount payable notice" : "claim denial notice", stage: 5, ...mail });
     }
     data.denial = { notifiedAt: new Date().toISOString(), notifiedTo: to || undefined, method: input.send ? "EMAIL" : "MANUAL", payableAmount: input.payableAmount };
     delete data.notices?.rejection;

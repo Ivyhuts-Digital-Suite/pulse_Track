@@ -11,9 +11,32 @@ axiosClient.interceptors.request.use((config) => {
   return config;
 });
 
+export const emailsSentEvent = "emails-sent";
+
+export interface SentEmail {
+  recipient: "HOSPITAL" | "INSURER" | "PATIENT" | "UNKNOWN";
+  to: string;
+  purpose: string;
+}
+
+/** The server lists the emails a request sent in a header; they are announced so that they can be confirmed. */
+function announceSentEmails(headers: unknown): void {
+  const value = (headers as Record<string, unknown> | undefined)?.["x-emails-sent"];
+  if (typeof value !== "string") return;
+  try {
+    window.dispatchEvent(new CustomEvent(emailsSentEvent, { detail: JSON.parse(decodeURIComponent(value)) as SentEmail[] }));
+  } catch {
+    // A confirmation that cannot be read is not worth failing the request over.
+  }
+}
+
 axiosClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    announceSentEmails(response.headers);
+    return response;
+  },
   (error: unknown) => {
+    if (axios.isAxiosError(error)) announceSentEmails(error.response?.headers);
     if (axios.isAxiosError(error) && error.response?.status === 401) {
       localStorage.removeItem("accessToken");
       localStorage.removeItem("sessionUser");

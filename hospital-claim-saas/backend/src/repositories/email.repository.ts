@@ -110,6 +110,49 @@ export async function findEmail(id: string, hospitalId: string, client?: Queryab
   return row ? compact(row) : null;
 }
 
+export interface MailboxRecord extends EmailRecord {
+  dismissed: boolean;
+  journeyClaimId?: string;
+  journeyPatientId?: string;
+}
+
+/** The latest stored mail in one direction, with the claim and patient of the journey it is filed on. */
+export async function listMailbox(hospitalId: string, direction: EmailRecord["direction"], clinicalOnly = false): Promise<MailboxRecord[]> {
+  // Narrowed before the limit, so that other mail does not push clinical mail out of the list.
+  // A blanked message kept only so that it is not read again has nothing to show.
+  const blank = "AND NOT (dismissed AND from_address = '' AND to_address = '' AND subject = '')";
+  const narrowed = clinicalOnly ? "AND (sender_type = 'HOSPITAL' OR (sender_type = 'INSURER' AND direction = 'INBOUND'))" : "";
+  const rows = await query<MailboxRecord>(
+    `SELECT m.*, journeys.claim_id AS "journeyClaimId", journeys.patient_id AS "journeyPatientId"
+     FROM (SELECT ${columns}, dismissed FROM email_messages
+           WHERE hospital_id = $1 AND direction = $2 ${blank} ${narrowed} ORDER BY sent_at DESC LIMIT 200) m
+     LEFT JOIN journeys ON journeys.id = m."journeyId"
+     ORDER BY m."sentAt" DESC`,
+    [hospitalId, direction],
+  );
+  return rows.map(compact);
+}
+
+/** Received mail stored since this person last opened the Mailbox. The first look starts the count from now. */
+export async function unseenInbound(hospitalId: string, userId: string, clinicalOnly: boolean): Promise<Array<Pick<EmailRecord, "senderType" | "direction" | "subject" | "body" | "attachments">>> {
+  await query("INSERT INTO mailbox_views (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING", [userId]);
+  const narrowed = clinicalOnly ? "AND sender_type IN ('HOSPITAL', 'INSURER')" : "";
+  return query(
+    `SELECT sender_type AS "senderType", direction, subject, body, attachments FROM email_messages
+     WHERE hospital_id = $1 AND direction = 'INBOUND' AND NOT dismissed ${narrowed}
+       AND created_at > (SELECT seen_at FROM mailbox_views WHERE user_id = $2)
+     ORDER BY created_at DESC LIMIT 500`,
+    [hospitalId, userId],
+  );
+}
+
+export async function markMailboxSeen(userId: string): Promise<void> {
+  await query(
+    "INSERT INTO mailbox_views (user_id, seen_at) VALUES ($1, now()) ON CONFLICT (user_id) DO UPDATE SET seen_at = now()",
+    [userId],
+  );
+}
+
 export async function listUnmatchedEmails(hospitalId: string): Promise<EmailRecord[]> {
   const rows = await query<EmailRecord>(
     `SELECT ${columns}, ${claimed} AS registering FROM email_messages

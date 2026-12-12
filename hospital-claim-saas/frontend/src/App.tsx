@@ -5,6 +5,7 @@ import { ClaimDetailPage } from "./pages/ClaimDetailPage";
 import { ClaimsListPage } from "./pages/ClaimsListPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { LoginPage } from "./pages/LoginPage";
+import { MailboxPage } from "./pages/MailboxPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
@@ -25,6 +26,7 @@ function ApplicationRoutes() {
           <Route path="/claims" element={<ClaimsListPage />} />
           <Route path="/claims/:id" element={<ClaimDetailPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/mailbox" element={<MailboxPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

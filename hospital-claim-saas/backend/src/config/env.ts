@@ -16,7 +16,9 @@ const envSchema = z.object({
   GMAIL_USER_EMAIL: z.string().trim().toLowerCase().default(""),
   GMAIL_PUBSUB_TOPIC: z.string().trim().default(""),
   GMAIL_WEBHOOK_TOKEN: z.string().trim().default(""),
-  GMAIL_ALLOW_DEMO_USERS: z.string().trim().toLowerCase().default(""),
+  // Whether the demo accounts, whose password is public, may use the hospital's Gmail and Drive: "true" or "false".
+  // Left blank, they may in local development but not in production or on Vercel.
+  ALLOW_DEMO_GOOGLE: z.string().trim().toLowerCase().default(""),
   GMAIL_ALLOWED_USERS: z.string().trim().toLowerCase().default(""),
   // "false" limits reading to saved contacts, patients and existing threads.
   GMAIL_READ_NEW_SENDERS: z.string().trim().toLowerCase().default(""),
@@ -30,7 +32,6 @@ const envSchema = z.object({
   GOOGLE_DRIVE_REDIRECT_URI: z.string().trim().default(""),
   GOOGLE_DRIVE_REFRESH_TOKEN: z.string().trim().default(""),
   GOOGLE_DRIVE_FOLDER_NAME: z.string().trim().default(""),
-  GOOGLE_DRIVE_ALLOW_DEMO_USERS: z.string().trim().toLowerCase().default(""),
 }).superRefine((values, context) => {
   if (values.NODE_ENV === "production" && values.JWT_SECRET.length < 32) {
     context.addIssue({
@@ -46,4 +47,8 @@ const env = envSchema.parse({
   CLIENT_ORIGIN: process.env.CLIENT_ORIGIN ?? process.env.CLIENT_URL,
 });
 
-export { env };
+/** Demo accounts reach Gmail and Drive only where ALLOW_DEMO_GOOGLE allows it, and by default only locally. */
+const demoGoogleAllowed = env.ALLOW_DEMO_GOOGLE === "true"
+  || (env.ALLOW_DEMO_GOOGLE !== "false" && env.NODE_ENV !== "production" && !process.env.VERCEL);
+
+export { env, demoGoogleAllowed };

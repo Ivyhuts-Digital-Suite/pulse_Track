@@ -6,7 +6,8 @@ export const pool = new Pool({
   // pg already treats "require" as "verify-full"; being explicit avoids its deprecation warning.
   connectionString: env.DATABASE_URL.replace("sslmode=require", "sslmode=verify-full"),
   max: process.env.VERCEL ? 3 : 10,
-  connectionTimeoutMillis: 10000,
+  // A sleeping database can take a while to wake. Serverless requests have less time to spare than a local start.
+  connectionTimeoutMillis: process.env.VERCEL ? 10000 : 30000,
   idleTimeoutMillis: 10000,
 });
 

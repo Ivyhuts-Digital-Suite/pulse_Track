@@ -194,6 +194,14 @@ CREATE TABLE IF NOT EXISTS gmail_state (
 ALTER TABLE journey_files ADD COLUMN IF NOT EXISTS drive_file_id text;
 ALTER TABLE journey_files ADD COLUMN IF NOT EXISTS drive_link text;
 
+-- When each person last opened the Mailbox, for its count of new mail.
+CREATE TABLE IF NOT EXISTS mailbox_views (
+  user_id  text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  seen_at  timestamptz NOT NULL DEFAULT now()
+);
+
 -- The Front Desk role was retired: its accounts become TPA / Insurance Desk accounts.
 UPDATE users SET role = 'TPA_DESK' WHERE role = 'FRONT_DESK';
+-- Its demo login, whose password is public, can no longer sign in. What it recorded is kept.
+UPDATE users SET is_active = false, updated_at = now() WHERE email = 'frontdesk@hospital.com' AND is_active;
 `;

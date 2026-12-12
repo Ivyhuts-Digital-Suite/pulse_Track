@@ -1,4 +1,4 @@
-import { getStaffDisplayName, isDemoStaffAccount, type StaffAccount } from "./demoStaff";
+import { demoStaffAccounts, type StaffAccount } from "./demoStaff";
 import type { ClaimCase } from "../types";
 
 export const sampleDiagnoses = [
@@ -35,40 +35,17 @@ export function uniqueOptions(values: Array<string | undefined>): string[] {
   return [...distinct.values()];
 }
 
-export function getTpaOptions(activeStaff: StaffAccount[], claims: ClaimCase[]): string[] {
-  return uniqueOptions([
-    ...activeStaff
-      .filter((staffUser) => staffUser.role === "TPA_DESK" && staffUser.status === "ACTIVE" && staffUser.isActive)
-      .map((staffUser) => staffUser.name),
-    ...claims.flatMap((claim) => [
-      claim.policy.tpa,
-      claim.stageData?.register?.tpaName,
-      claim.stageData?.assessVerify?.tpaName,
-    ]),
-  ]);
-}
-
-export function getTpaOptionLabels(activeStaff: StaffAccount[]): ReadonlyMap<string, string> {
-  return new Map(
-    activeStaff
-      .filter((staffUser) => staffUser.role === "TPA_DESK" && staffUser.status === "ACTIVE" && staffUser.isActive && isDemoStaffAccount(staffUser))
-      .map((staffUser) => [staffUser.name, getStaffDisplayName(staffUser)]),
-  );
-}
-
-export function getInsurerOptions(claims: ClaimCase[]): string[] {
+/** Insurers and TPAs recorded on earlier claims. The names of hospital staff are not companies, so they are left out. */
+export function getPayerOptions(staff: StaffAccount[], claims: ClaimCase[]): string[] {
+  const people = new Set([...staff, ...demoStaffAccounts].map((account) => account.name.trim().toLocaleLowerCase()));
   return uniqueOptions(claims.flatMap((claim) => [
     claim.policy.insurer,
     claim.stageData?.register?.insurerName,
     claim.stageData?.assessVerify?.insurerName,
-  ]));
-}
-
-export function getPayerOptions(activeStaff: StaffAccount[], claims: ClaimCase[]): string[] {
-  return uniqueOptions([
-    ...getInsurerOptions(claims),
-    ...getTpaOptions(activeStaff, claims),
-  ]);
+    claim.policy.tpa,
+    claim.stageData?.register?.tpaName,
+    claim.stageData?.assessVerify?.tpaName,
+  ])).filter((name) => !people.has(name.toLocaleLowerCase()));
 }
 
 export function getDiagnosisOptions(claims: ClaimCase[]): string[] {

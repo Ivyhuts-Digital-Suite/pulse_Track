@@ -25,10 +25,10 @@ import { gmailAccess } from "../gmail/gmail.access";
 import { docxType } from "../gmail/gmail.matching";
 import { fetchPatientMail } from "../gmail/gmail.sync";
 import { MailSendError } from "../gmail/gmail.send";
-import { ActionError, isActionName, runAction } from "./journey.actions";
+import { ActionError, documentNeeds, isActionName, runAction, stageOneFirst } from "./journey.actions";
 import { journeyFileContent } from "./journey.files";
 import { ensureJourneys, journeyDetail, listSummaries, loadParties, patientEmailOf } from "./journey.service";
-import { canEditStage } from "./journey.state";
+import { canEditStage, patientStage } from "./journey.state";
 import { fieldLabels, fileKinds, kindLabels, kindsByStage, requiredFieldKeys, stageFieldKeys, type StageNumber } from "./journey.types";
 import { requiredHospitalKinds, requiredPatientKinds } from "./journey.types";
 
@@ -180,7 +180,11 @@ export async function saveStageFields(req: Request, res: Response, next: NextFun
       // Saving stage 1 or 2 verifies its documents, so it needs everything the stage cannot be verified without.
       const reviewed = stage.data === 1 || stage.data === 2;
       if (reviewed) {
-        const stored = (await listFiles([current._id], client)).filter((file) => file.stage === stage.data && file.stored);
+        const all = await listFiles([current._id], client);
+        if (stage.data === 2 && patientStage({ hasClaim: Boolean(current.claimId), claimClosed: false, data: current.data, files: all }) !== "VERIFIED") {
+          throw new ActionError(409, stageOneFirst);
+        }
+        const stored = all.filter((file) => file.stage === stage.data && file.stored);
         const kinds = stage.data === 1 ? requiredPatientKinds : requiredHospitalKinds;
         const missingDocuments = kinds.filter((kind) => !stored.some((file) => file.kind === kind)).map((kind) => kindLabels[kind] ?? kind);
         const missingFields = requiredFieldKeys[stage.data].filter((key) => !fields[key]).map((key) => fieldLabels[key] ?? key);
@@ -213,9 +217,31 @@ export async function saveStageFields(req: Request, res: Response, next: NextFun
         }
       }
     });
-    await respondWithDetail(req, res, journey._id);
+    const queued = stage.data === 1 ? await sendQueuedHospitalRequest(req, journey._id) : undefined;
+    const updated = await findJourney(journey._id, req.user!.hospitalId);
+    res.json({ ...await journeyDetail(updated!, req.user!), ...(queued ? { queuedRequest: queued } : {}) });
   } catch (error) {
     fail(res, next, error);
+  }
+}
+
+/**
+ * A hospital request asked for at registration waits for stage 1 to be verified, and goes now.
+ * A failure leaves it waiting and is reported; the stage stays saved either way.
+ */
+async function sendQueuedHospitalRequest(req: Request, journeyId: string): Promise<{ sent: boolean; to: string; message?: string } | undefined> {
+  const journey = await findJourney(journeyId, req.user!.hospitalId);
+  const to = journey?.data.hospital?.queuedTo;
+  if (!journey || !to || journey.data.hospital?.requestedAt) return undefined;
+  const files = await listFiles([journeyId]);
+  if (patientStage({ hasClaim: Boolean(journey.claimId), claimClosed: false, data: journey.data, files }) !== "VERIFIED") return undefined;
+  // The hospital's documents may all have arrived meanwhile: then there is nothing to ask for.
+  if (documentNeeds(files, 2).missing.length === 0) return undefined;
+  try {
+    await runAction(req.user!, journeyId, "requestHospital", { to, send: true });
+    return { sent: true, to };
+  } catch (error) {
+    return { sent: false, to, message: error instanceof Error ? error.message : "The request could not be sent." };
   }
 }
 
@@ -422,7 +448,10 @@ export async function changeFile(req: Request, res: Response, next: NextFunction
         }, client);
       }
     });
-    await respondWithDetail(req, res, journey._id);
+    // Verifying the last stage 1 document sends the hospital request queued at registration.
+    const queued = file.stage === 1 && parsed.data.verified ? await sendQueuedHospitalRequest(req, journey._id) : undefined;
+    const updated = await findJourney(journey._id, req.user!.hospitalId);
+    res.json({ ...await journeyDetail(updated!, req.user!), ...(queued ? { queuedRequest: queued } : {}) });
   } catch (error) {
     next(error);
   }

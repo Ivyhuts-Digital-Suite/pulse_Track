@@ -116,7 +116,15 @@ export interface JourneyData {
   notices?: Partial<Record<NoticeKind, PatientNotice>>;
   /** Structured details saved for each stage, keyed by stage number. */
   fields?: Record<string, Record<string, string>>;
-  hospital?: { requestedAt?: string; requestedTo?: string; method?: SendMethod };
+  hospital?: {
+    requestedAt?: string;
+    requestedTo?: string;
+    method?: SendMethod;
+    /** Asked for at registration, and sent by itself once stage 1 is verified. */
+    queuedTo?: string;
+  };
+  /** The last email asking the patient for the stage 1 documents still missing. */
+  patientRequest?: { requestedAt: string; requestedTo: string };
   /** Details read from hospital mail before a claim exists. An operator confirms them by creating the claim. */
   draft?: { detectedAt: string; messageId: string; subject: string; diagnosis?: string; amount?: number };
   insurer?: InsurerProgress;
