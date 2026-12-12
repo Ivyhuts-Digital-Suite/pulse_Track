@@ -114,42 +114,58 @@ export interface MailboxRecord extends EmailRecord {
   dismissed: boolean;
   journeyClaimId?: string;
   journeyPatientId?: string;
+  /** Stored since this person last looked at this tab of the Mailbox. */
+  unseen: boolean;
 }
+
+// A blanked message kept only so that it is not read again has nothing to show.
+const notBlank = "AND NOT (dismissed AND from_address = '' AND to_address = '' AND subject = '')";
+// The Clinical Team's part of the mail, before the finer check of isClinicalMail.
+const clinicalPart = "AND (sender_type = 'HOSPITAL' OR (sender_type = 'INSURER' AND direction = 'INBOUND'))";
+/**
+ * Since when a tab's mail counts as new for one person ($2 is the user). Someone who has not looked at a tab yet
+ * sees the last week of it as new, the same span the mailbox check reads, rather than nothing.
+ */
+const seenSince = (column: "received_seen_at" | "sent_seen_at") =>
+  `COALESCE((SELECT ${column} FROM mailbox_views WHERE user_id = $2), now() - interval '7 days')`;
 
 /** The latest stored mail in one direction, with the claim and patient of the journey it is filed on. */
-export async function listMailbox(hospitalId: string, direction: EmailRecord["direction"], clinicalOnly = false): Promise<MailboxRecord[]> {
+export async function listMailbox(hospitalId: string, userId: string, direction: EmailRecord["direction"], clinicalOnly = false): Promise<MailboxRecord[]> {
   // Narrowed before the limit, so that other mail does not push clinical mail out of the list.
-  // A blanked message kept only so that it is not read again has nothing to show.
-  const blank = "AND NOT (dismissed AND from_address = '' AND to_address = '' AND subject = '')";
-  const narrowed = clinicalOnly ? "AND (sender_type = 'HOSPITAL' OR (sender_type = 'INSURER' AND direction = 'INBOUND'))" : "";
-  const rows = await query<MailboxRecord>(
-    `SELECT m.*, journeys.claim_id AS "journeyClaimId", journeys.patient_id AS "journeyPatientId"
-     FROM (SELECT ${columns}, dismissed FROM email_messages
-           WHERE hospital_id = $1 AND direction = $2 ${blank} ${narrowed} ORDER BY sent_at DESC LIMIT 200) m
+  const rows = await query<MailboxRecord & { createdAt?: Date }>(
+    `SELECT m.*, journeys.claim_id AS "journeyClaimId", journeys.patient_id AS "journeyPatientId",
+       (NOT m.dismissed AND m."createdAt" > ${seenSince(direction === "INBOUND" ? "received_seen_at" : "sent_seen_at")}) AS unseen
+     FROM (SELECT ${columns}, dismissed, created_at AS "createdAt" FROM email_messages
+           WHERE hospital_id = $1 AND direction = $3 ${notBlank} ${clinicalOnly ? clinicalPart : ""} ORDER BY sent_at DESC LIMIT 200) m
      LEFT JOIN journeys ON journeys.id = m."journeyId"
      ORDER BY m."sentAt" DESC`,
-    [hospitalId, direction],
+    [hospitalId, userId, direction],
   );
-  return rows.map(compact);
+  return rows.map(({ createdAt: _createdAt, ...row }) => compact(row));
 }
 
-/** Received mail stored since this person last opened the Mailbox. The first look starts the count from now. */
-export async function unseenInbound(hospitalId: string, userId: string, clinicalOnly: boolean): Promise<Array<Pick<EmailRecord, "senderType" | "direction" | "subject" | "body" | "attachments">>> {
-  await query("INSERT INTO mailbox_views (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING", [userId]);
-  const narrowed = clinicalOnly ? "AND sender_type IN ('HOSPITAL', 'INSURER')" : "";
+/** Mail this person has not seen in either tab of the Mailbox, received mail that was dismissed aside. */
+export async function unseenMail(hospitalId: string, userId: string, clinicalOnly: boolean): Promise<Array<Pick<EmailRecord, "senderType" | "direction" | "subject" | "body" | "attachments">>> {
   return query(
     `SELECT sender_type AS "senderType", direction, subject, body, attachments FROM email_messages
-     WHERE hospital_id = $1 AND direction = 'INBOUND' AND NOT dismissed ${narrowed}
-       AND created_at > (SELECT seen_at FROM mailbox_views WHERE user_id = $2)
-     ORDER BY created_at DESC LIMIT 500`,
+     WHERE hospital_id = $1 ${notBlank} ${clinicalOnly ? clinicalPart : ""}
+       AND ((direction = 'INBOUND' AND NOT dismissed AND created_at > ${seenSince("received_seen_at")})
+         OR (direction = 'OUTBOUND' AND created_at > ${seenSince("sent_seen_at")}))
+     ORDER BY created_at DESC LIMIT 1000`,
     [hospitalId, userId],
   );
 }
 
-export async function markMailboxSeen(userId: string): Promise<void> {
+/** Looking at a tab of the Mailbox counts its mail as seen; without a direction, both tabs. */
+export async function markMailboxSeen(userId: string, direction?: EmailRecord["direction"]): Promise<void> {
+  const tab = direction ?? "BOTH";
   await query(
-    "INSERT INTO mailbox_views (user_id, seen_at) VALUES ($1, now()) ON CONFLICT (user_id) DO UPDATE SET seen_at = now()",
-    [userId],
+    `INSERT INTO mailbox_views (user_id, seen_at, received_seen_at, sent_seen_at)
+     VALUES ($1, now(), CASE WHEN $2::text <> 'OUTBOUND' THEN now() END, CASE WHEN $2::text <> 'INBOUND' THEN now() END)
+     ON CONFLICT (user_id) DO UPDATE SET seen_at = now(),
+       received_seen_at = COALESCE(EXCLUDED.received_seen_at, mailbox_views.received_seen_at),
+       sent_seen_at = COALESCE(EXCLUDED.sent_seen_at, mailbox_views.sent_seen_at)`,
+    [userId, tab],
   );
 }
 

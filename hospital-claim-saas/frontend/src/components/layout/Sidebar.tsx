@@ -16,23 +16,40 @@ const links = [
  * a bar across the top on narrow ones. It stays in place either way while the page scrolls.
  */
 /** New received mail this person can see in the Mailbox and has not opened it since. */
+/** Mail this person has not yet seen in the Mailbox, received and sent together. */
 function useUnseenMail(enabled: boolean): number {
   const [count, setCount] = useState(0);
   const { pathname } = useLocation();
   useEffect(() => {
     if (!enabled) return;
     let stopped = false;
-    const load = () => void axiosClient.get<{ count: number }>("/gmail/mailbox/unseen")
-      .then(({ data }) => !stopped && setCount(data.count))
-      .catch(() => !stopped && setCount(0));
-    const cleared = () => setCount(0);
+    let latest = 0;
+    const load = () => {
+      const request = ++latest;
+      void axiosClient.get<{ count: number }>("/gmail/mailbox/unseen")
+        .then(({ data }) => !stopped && request === latest && setCount(data.count))
+        .catch(() => undefined);
+    };
+    // Opening a Mailbox tab answers with what is still new, such as the other tab's mail.
+    const seen = (event: Event) => {
+      const left = (event as CustomEvent<{ count: number } | undefined>).detail?.count;
+      if (typeof left === "number") { latest++; setCount(left); } else load();
+    };
+    const whenVisible = () => document.visibilityState === "visible" && load();
     load();
+    // Mail can arrive without this screen syncing: from another screen, a push from Gmail or the server's own check.
+    const timer = window.setInterval(whenVisible, 60_000);
     window.addEventListener("mail-updated", load);
-    window.addEventListener("mailbox-seen", cleared);
+    window.addEventListener("mailbox-count", load);
+    window.addEventListener("mailbox-seen", seen);
+    document.addEventListener("visibilitychange", whenVisible);
     return () => {
       stopped = true;
+      window.clearInterval(timer);
       window.removeEventListener("mail-updated", load);
-      window.removeEventListener("mailbox-seen", cleared);
+      window.removeEventListener("mailbox-count", load);
+      window.removeEventListener("mailbox-seen", seen);
+      document.removeEventListener("visibilitychange", whenVisible);
     };
   }, [enabled, pathname]);
   return enabled ? count : 0;

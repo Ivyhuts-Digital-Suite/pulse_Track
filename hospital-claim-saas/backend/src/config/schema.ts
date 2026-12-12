@@ -199,6 +199,9 @@ CREATE TABLE IF NOT EXISTS mailbox_views (
   user_id  text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   seen_at  timestamptz NOT NULL DEFAULT now()
 );
+-- When each person last looked at the Received and the Sent tab. Empty until they first do.
+ALTER TABLE mailbox_views ADD COLUMN IF NOT EXISTS received_seen_at timestamptz;
+ALTER TABLE mailbox_views ADD COLUMN IF NOT EXISTS sent_seen_at timestamptz;
 
 -- The Front Desk role was retired: its accounts become TPA / Insurance Desk accounts.
 UPDATE users SET role = 'TPA_DESK' WHERE role = 'FRONT_DESK';

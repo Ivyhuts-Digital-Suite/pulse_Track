@@ -23,7 +23,7 @@ import {
   watch,
   webhook,
 } from "./gmail.controller";
-import { mailbox, mailboxAttachment, mailboxSeen, mailboxUnseen } from "./gmail.mailbox";
+import { clinicalMailOnly, mailbox, mailboxAttachment, mailboxSeen, mailboxUnseen } from "./gmail.mailbox";
 
 const router = Router();
 // Google calls these two; each checks its own secret.
@@ -41,13 +41,13 @@ router.post("/sync", requireGmail, sync);
 router.post("/sync/auto", requireGmail, liveSync);
 router.post("/watch", allowRoles(UserRole.ADMIN), requireGmail, watch);
 router.get("/unmatched", requireGmailAccount, unmatched);
-router.post("/unmatched/:id/assign", requireGmail, assign);
-router.get("/unmatched/:id/attachments/:index", requireGmail, attachmentContent);
-router.post("/unmatched/:id/register", requireGmail, registerFromEmail);
-router.post("/unmatched/:id/attach", requireGmail, attachToPatient);
-router.post("/unmatched/:id/identify", requireGmail, identify);
+router.post("/unmatched/:id/assign", requireGmail, clinicalMailOnly, assign);
+router.get("/unmatched/:id/attachments/:index", requireGmail, clinicalMailOnly, attachmentContent);
+router.post("/unmatched/:id/register", requireGmail, clinicalMailOnly, registerFromEmail);
+router.post("/unmatched/:id/attach", requireGmail, clinicalMailOnly, attachToPatient);
+router.post("/unmatched/:id/identify", requireGmail, clinicalMailOnly, identify);
 router.post("/emails/:id/recheck", requireGmail, recheck);
-router.delete("/unmatched/:id", requireGmailAccount, dismiss);
+router.delete("/unmatched/:id", requireGmailAccount, clinicalMailOnly, dismiss);
 router.get("/contacts", getContacts);
 router.put("/contacts", allowRoles(UserRole.ADMIN), requireGmailAccount, saveContacts);
 

@@ -1,7 +1,7 @@
 /** The Mailbox screen: a read-only view of the mail the app has stored. Nothing here syncs, files or sends. */
 import type { NextFunction, Request, Response } from "express";
 import { listTenantClaims } from "../../repositories/claim.repository";
-import { findEmail, listMailbox, markMailboxSeen, unseenInbound } from "../../repositories/email.repository";
+import { findEmail, listMailbox, markMailboxSeen, unseenMail } from "../../repositories/email.repository";
 import { listFiles } from "../../repositories/journey.repository";
 import { listTenantPatients } from "../../repositories/patient.repository";
 import { isId } from "../../repositories/shared";
@@ -13,8 +13,32 @@ import { mailGateway } from "./gmail.client";
 import { isClinicalMail } from "./gmail.clinical";
 import { maskIds } from "./gmail.compose";
 
-/** Anyone outside the insurance desk and Admin gets the clinical view. */
-const clinicalView = (user: AuthenticatedUser): boolean => user.role !== UserRole.ADMIN && user.role !== UserRole.TPA_DESK;
+/** Anyone outside the insurance desk and Admin gets the clinical view, in the Mailbox and in the Overview queue alike. */
+export const clinicalView = (user: AuthenticatedUser): boolean => user.role !== UserRole.ADMIN && user.role !== UserRole.TPA_DESK;
+
+/** Whether this person may see an email: the same rule for the Mailbox, its counts and the Overview queue. */
+export const canSeeEmail = (user: AuthenticatedUser, email: Parameters<typeof isClinicalMail>[0]): boolean =>
+  !clinicalView(user) || isClinicalMail(email);
+
+/**
+ * Keeps the Clinical Team away from a waiting email it is not shown, such as a patient's registration documents.
+ * Answers as if the email were not waiting, so that nothing about it is given away.
+ */
+export async function clinicalMailOnly(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    if (clinicalView(req.user!)) {
+      const id = String(req.params.id);
+      const email = isId(id) ? await findEmail(id, req.user!.hospitalId) : null;
+      if (email && !isClinicalMail(email)) {
+        res.status(404).json({ code: "NOT_WAITING", message: "That message is no longer waiting." });
+        return;
+      }
+    }
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
 
 export async function mailbox(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -22,7 +46,7 @@ export async function mailbox(req: Request, res: Response, next: NextFunction): 
     const direction = req.query.direction === "OUTBOUND" ? "OUTBOUND" : "INBOUND";
     const clinical = clinicalView(req.user!);
     const [stored, claims, patients] = await Promise.all([
-      listMailbox(hospitalId, direction, clinical),
+      listMailbox(hospitalId, req.user!.userId, direction, clinical),
       listTenantClaims(hospitalId),
       listTenantPatients(hospitalId),
     ]);
@@ -71,22 +95,30 @@ export async function mailbox(req: Request, res: Response, next: NextFunction): 
   }
 }
 
-/** How many received emails this person can see in the Mailbox and has not yet seen there. */
+/** How many emails this person can see in each tab of the Mailbox and has not yet seen there. */
 export async function mailboxUnseen(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const clinical = clinicalView(req.user!);
-    const emails = await unseenInbound(req.user!.hospitalId, req.user!.userId, clinical);
-    res.json({ count: (clinical ? emails.filter(isClinicalMail) : emails).length });
+    const emails = (await unseenMail(req.user!.hospitalId, req.user!.userId, clinicalView(req.user!)))
+      .filter((email) => canSeeEmail(req.user!, email));
+    const received = emails.filter((email) => email.direction === "INBOUND").length;
+    const sent = emails.length - received;
+    res.json({ count: received + sent, received, sent });
   } catch (error) {
     next(error);
   }
 }
 
-/** Opening the Mailbox counts its mail as seen by this person. */
+/** Looking at a tab of the Mailbox counts its mail as seen by this person; without a direction, both tabs. */
 export async function mailboxSeen(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    await markMailboxSeen(req.user!.userId);
-    res.json({ count: 0 });
+    const given = req.body?.direction;
+    if (given !== undefined && given !== "INBOUND" && given !== "OUTBOUND") {
+      res.status(400).json({ message: "The direction must be INBOUND or OUTBOUND" });
+      return;
+    }
+    await markMailboxSeen(req.user!.userId, given);
+    // Answers with what is left new, such as the other tab's mail.
+    await mailboxUnseen(req, res, next);
   } catch (error) {
     next(error);
   }

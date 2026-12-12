@@ -1365,3 +1365,41 @@ Checks: backend build and frontend type check pass. Every suite passes:
 - Unit: access, clinical, grant.
 - End-to-end: journey (111), workflow (45), mail (24), review (55), roles (37), notices (39), Drive (42), Drive demo (45).
 - UI: mailbox (39), empty (59), toast (27), stage (27), confirm (11), journey (15), intake (27), fixes (23), review (11), roles (18), untagged (10), auto (15), all (22), sticky (10).
+
+### 48. Role-Based Email Queue and Unseen Mail Badges — December 12, 2026
+
+````text
+Fix role-based email queue filtering and make unseen mail notifications clearly visible on both the sidebar `Mailbox` item and the `Received` / `Sent` tabs inside `Mailbox` locally (do NOT commit or push to GitHub yet):
+
+1. **Apply Role-Based Email Filtering to `Overview` Pending Emails (`CLINICAL` vs `TPA` / `ADMIN`):**
+   - Update both the backend `Overview` / unassigned-emails endpoint and the frontend `Overview` dashboard queue so the *"emails waiting for review"* list uses the **exact same role-visibility rules** as `Mailbox`.
+   - Specifically:
+     - **`TPA / Insurance Desk` & `Admin`:** See all unassigned incoming emails (including patient registration/intake emails and hospital/insurer emails) and can click `Register New Patient`, `Attach to Existing Patient`, or `Dismiss`.
+     - **`Clinical Team` (`CLINICAL`):** Must **NOT** see patient registration/intake emails in the `Overview` pending queue (just as they are hidden in `Mailbox` and excluded from their unseen count). They should only see unassigned emails relevant to clinical/hospital records if applicable, or zero intake emails if none match their role.
+
+2. **Fix Sidebar `Mailbox` Unseen Notification Badge When New Emails Arrive:**
+   - Ensure that whenever a new email arrives (via background sync or manual `Check / Sync Emails`) that is visible to the logged-in user's role and has not been seen yet, the left sidebar **`Mailbox`** navigation item immediately displays a clear unseen count pill/badge (e.g., `1`) while the user is on `Overview`, `Claims`, or `Settings`.
+   - Investigate why the sidebar `Mailbox` unseen badge stayed hidden for `TPA Desk User` even when a new `Received · Waiting for review` email was present, and ensure `mailbox_views` initialization/comparison (`last_seen_at` vs email `created_at` / `received_at`) accurately detects newly arrived emails rather than treating them as already seen.
+
+3. **Show Unseen Notification Badges on `Received` and `Sent` Tabs Inside `Mailbox` (Plus Unseen Row Highlight):**
+   - Inside the `Mailbox` page, display separate unseen count badges directly on the **`Received`** tab (e.g., `Received (1)`) and **`Sent`** tab (e.g., `Sent (1)`) whenever there are unseen emails in that respective tab for the current user.
+   - Highlight unseen email rows subtly (e.g., bold subject/sender or a small unseen dot) until viewed, and keep the tab badge/unseen state visible long enough when switching between `Received` and `Sent` tabs (marking `Received` emails as seen when viewing `Received`, and `Sent` emails as seen when viewing `Sent`) so the user immediately sees which tab received the new activity.
+
+4. **Log Full Exact Prompt to `MASTER_PROMPT.md`:**
+   - Append this **entire, exact, verbatim prompt** (along with a concise summary of what was fixed) to `MASTER_PROMPT.md` in the project root.
+
+Run the relevant role, mailbox, and UI tests plus build checks to verify everything passes, and stop without committing or pushing so I can test on localhost first.
+````
+
+**Implemented:**
+1. **Overview queue by role:** "waiting for review" uses the Mailbox's visibility rule (`canSeeEmail` / `isClinicalMail`). Admin and the TPA desk see every waiting email. The Clinical Team sees only hospital mail and insurer medical queries, never a patient's registration documents. Assign, preview, register, attach, identify and dismiss on a waiting email return 404 for a Clinical user who is not shown it.
+2. **Sidebar badge, why it stayed hidden:**
+   - A person's first badge check counted only mail arriving after that moment. The TPA desk's waiting email arrived before their first look, so it was treated as already seen.
+   - A manual Check Mail on Overview never told the sidebar to recount.
+   - Fixes: until someone has looked at a tab, the last 7 days of that tab's mail count as new (the span the mailbox check reads). Manual checks, filing and dismissing now refresh the badge, and the sidebar also rechecks every 60 seconds while the page is visible.
+3. **Received and Sent tabs:**
+   - `mailbox_views` gains `received_seen_at` and `sent_seen_at`. `GET /gmail/mailbox/unseen` returns `{count, received, sent}`. `POST /gmail/mailbox/seen` takes an optional `direction`.
+   - Each tab shows its own count. Opening a tab marks only that tab as seen, so the other tab's count stays until it is opened. The sidebar shows both together.
+   - New rows have an amber dot, a tinted row and a bold sender and subject, until the tab is reloaded.
+
+Checks: backend `npm run build` and frontend `tsc --noEmit` pass. The mailbox UI test passes with new checks for the sidebar badge on Overview, the tab counts, the highlighted rows and the Clinical queue (49). The workflow end-to-end test passes with new checks for role filtering and per-tab counts (62).

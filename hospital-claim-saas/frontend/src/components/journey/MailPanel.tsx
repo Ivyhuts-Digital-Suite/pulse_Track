@@ -203,6 +203,7 @@ export function MailPanel({ journeys }: { journeys: JourneySummary[] }) {
     setRegistering(null);
     setNotice(message);
     window.dispatchEvent(new CustomEvent("claims-updated"));
+    window.dispatchEvent(new CustomEvent("mailbox-count"));
     void load().catch(() => undefined);
   }
 
@@ -226,6 +227,8 @@ export function MailPanel({ journeys }: { journeys: JourneySummary[] }) {
       const { data } = await axiosClient.post<SyncResult>("/gmail/sync");
       setNotice(describeSync(data));
       window.dispatchEvent(new CustomEvent("claims-updated"));
+      // The Mailbox badge in the sidebar counts what this check brought in.
+      window.dispatchEvent(new CustomEvent("mailbox-count"));
       await load();
     } catch (failure) {
       setError(errorMessage(failure, "The mailbox could not be checked."));

@@ -32,6 +32,14 @@ interface MailboxEmail extends Omit<JourneyEmail, "attachments"> {
   claimId: string | null;
   claimNumber: string | null;
   patientName: string | null;
+  /** Stored since this person last looked at this tab. */
+  unseen?: boolean;
+}
+
+interface Unseen {
+  count: number;
+  received: number;
+  sent: number;
 }
 
 const statuses = {
@@ -126,6 +134,7 @@ function Mailbox({ clinical }: { clinical: boolean }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [unseen, setUnseen] = useState<Unseen | null>(null);
   const latest = useRef(0);
 
   const load = useCallback(async () => {
@@ -135,12 +144,12 @@ function Mailbox({ clinical }: { clinical: boolean }) {
     if (!gmail.allowed) return;
     const { data } = await axiosClient.get<MailboxEmail[]>("/gmail/mailbox", { params: { direction } });
     // A slower answer for the other tab must not replace this one.
-    if (latest.current === request) setList({ direction, emails: data });
-    // Looking at the received mail counts it as seen.
-    if (direction === "INBOUND" && latest.current === request) {
-      await axiosClient.post("/gmail/mailbox/seen");
-      window.dispatchEvent(new CustomEvent("mailbox-seen"));
-    }
+    if (latest.current !== request) return;
+    // The rows keep their new mark while this tab is open; the tab itself counts as seen at once.
+    setList({ direction, emails: data });
+    const { data: left } = await axiosClient.post<Unseen>("/gmail/mailbox/seen", { direction });
+    if (latest.current === request) setUnseen(left);
+    window.dispatchEvent(new CustomEvent("mailbox-seen", { detail: left }));
   }, [direction]);
 
   useEffect(() => {
@@ -160,6 +169,7 @@ function Mailbox({ clinical }: { clinical: boolean }) {
       setNotice(describeSync(data));
       window.dispatchEvent(new CustomEvent("claims-updated"));
       await load();
+      window.dispatchEvent(new CustomEvent("mailbox-count"));
     } catch (failure) {
       setError(errorMessage(failure, "The mailbox could not be checked."));
     } finally {
@@ -186,9 +196,10 @@ function Mailbox({ clinical }: { clinical: boolean }) {
       {notice && <p role="status" className="mb-3 text-xs text-emerald-800">{notice}</p>}
       {error && <p role="alert" className="mb-3 text-xs text-rose-700">{error}</p>}
       <div role="tablist" aria-label="Mail direction" className="mb-4 flex gap-2 border-b border-slate-200">
-        {([["INBOUND", "Received", ArrowDownLeft], ["OUTBOUND", "Sent", ArrowUpRight]] as const).map(([value, label, Icon]) => (
+        {([["INBOUND", "Received", ArrowDownLeft, unseen?.received], ["OUTBOUND", "Sent", ArrowUpRight, unseen?.sent]] as const).map(([value, label, Icon, fresh]) => (
           <button key={value} type="button" role="tab" aria-selected={direction === value} onClick={() => setDirection(value)} className={`flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-medium ${direction === value ? "border-teal-700 text-teal-800" : "border-transparent text-slate-500 hover:text-slate-800"}`}>
             <Icon size={15} />{label}
+            {fresh ? <span aria-label={`${fresh} new`} className="rounded-full bg-amber-400 px-1.5 text-[10px] font-bold leading-4 text-slate-950">{fresh > 99 ? "99+" : fresh}</span> : null}
           </button>
         ))}
       </div>
@@ -199,10 +210,15 @@ function Mailbox({ clinical }: { clinical: boolean }) {
           </thead>
           <tbody className="divide-y divide-slate-100">
             {emails?.map((email) => (
-              <tr key={email._id} onClick={() => setSelected(email)} className="cursor-pointer align-top hover:bg-slate-50">
-                <td className="px-4 py-3"><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ${statuses[email.status].className}`}>{statuses[email.status].label}</span></td>
-                <td className="max-w-[14rem] break-all px-4 py-3 text-xs text-slate-600">{addressOf(email)}</td>
-                <td className="max-w-xs px-4 py-3"><button type="button" className="break-words text-left text-xs font-medium text-slate-900 underline-offset-2 hover:underline">{email.subject || "(no subject)"}</button></td>
+              <tr key={email._id} onClick={() => setSelected(email)} data-unseen={email.unseen ? "true" : undefined} className={`cursor-pointer align-top ${email.unseen ? "bg-amber-50/60 hover:bg-amber-50" : "hover:bg-slate-50"}`}>
+                <td className="px-4 py-3">
+                  <span className="flex items-center gap-1.5">
+                    {email.unseen && <span role="img" aria-label="New" title="New since you last looked" className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />}
+                    <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ${statuses[email.status].className}`}>{statuses[email.status].label}</span>
+                  </span>
+                </td>
+                <td className={`max-w-[14rem] break-all px-4 py-3 text-xs ${email.unseen ? "font-semibold text-slate-900" : "text-slate-600"}`}>{addressOf(email)}</td>
+                <td className="max-w-xs px-4 py-3"><button type="button" className={`break-words text-left text-xs text-slate-900 underline-offset-2 hover:underline ${email.unseen ? "font-bold" : "font-medium"}`}>{email.subject || "(no subject)"}</button></td>
                 <td className="px-4 py-3 text-xs"><Linked email={email} /></td>
                 <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-600">{email.attachments.length > 0 ? <span className="inline-flex items-center gap-1"><Paperclip size={12} />{email.attachments.length}</span> : "—"}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{formatDateTime(email.sentAt)}</td>

@@ -29,6 +29,7 @@ import { hospitalChoice, patientSchema, registerPatient } from "../patients/pati
 import { consentPage, escapeHtml } from "../shared/consentPage";
 import { gmailAccess } from "./gmail.access";
 import { canStartGmailConsent, gmailScopes, isGmailConfigured, mailGateway, oauthClient } from "./gmail.client";
+import { canSeeEmail } from "./gmail.mailbox";
 import { assignUnmatched, autoSync, identifyWaiting, recheckFiling, renewWatch, syncMailbox, unmatchedAttachment } from "./gmail.sync";
 import { waitingEmails } from "./gmail.waiting";
 
@@ -156,7 +157,8 @@ export async function watch(req: Request, res: Response, next: NextFunction): Pr
 
 export async function unmatched(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    res.json(await waitingEmails(req.user!.hospitalId));
+    // The same people see the same waiting mail here as in the Mailbox: the Clinical Team not a patient's documents.
+    res.json((await waitingEmails(req.user!.hospitalId)).filter((email) => canSeeEmail(req.user!, email)));
   } catch (error) {
     next(error);
   }
