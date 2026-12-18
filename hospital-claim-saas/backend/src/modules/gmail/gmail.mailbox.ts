@@ -1,7 +1,7 @@
 /** The Mailbox screen: a read-only view of the mail the app has stored. Nothing here syncs, files or sends. */
 import type { NextFunction, Request, Response } from "express";
 import { listTenantClaims } from "../../repositories/claim.repository";
-import { findEmail, listMailbox, markMailboxSeen, unseenMail } from "../../repositories/email.repository";
+import { findEmail, listMailbox, markEmailReviewed, markMailboxSeen, unseenMail } from "../../repositories/email.repository";
 import { listFiles } from "../../repositories/journey.repository";
 import { listTenantPatients } from "../../repositories/patient.repository";
 import { isId } from "../../repositories/shared";
@@ -56,7 +56,7 @@ export async function mailbox(req: Request, res: Response, next: NextFunction): 
     const patientById = new Map(patients.map((patient) => [patient._id, patient]));
     const drive = driveAccess(req.user!).allowed;
 
-    res.json(emails.map(({ journeyClaimId, journeyPatientId, dismissed, attachments, ...email }) => {
+    res.json(emails.map(({ journeyClaimId, journeyPatientId, dismissed, reviewedAt, attachments, ...email }) => {
       const claim = journeyClaimId ? claimById.get(journeyClaimId) : undefined;
       const patient = journeyPatientId ? patientById.get(journeyPatientId) : undefined;
       const uhid = claim?.patient.patientId ?? patient?.uhid;
@@ -72,7 +72,7 @@ export async function mailbox(req: Request, res: Response, next: NextFunction): 
       };
       return {
         ...email,
-        status: direction === "OUTBOUND" ? "SENT" : email.journeyId ? "MATCHED" : dismissed ? "DISMISSED" : "WAITING",
+        status: direction === "OUTBOUND" ? "SENT" : email.journeyId ? "MATCHED" : dismissed ? "DISMISSED" : reviewedAt ? "REVIEWED" : "WAITING",
         claimId: claim?._id ?? null,
         claimNumber: claim ? claimNumber(claim) : null,
         patientName: claim?.patient.name ?? patient?.fullName ?? null,
@@ -90,6 +90,20 @@ export async function mailbox(req: Request, res: Response, next: NextFunction): 
         }),
       };
     }));
+  } catch (error) {
+    next(error);
+  }
+}
+
+/** Opening a waiting received email marks it reviewed for everyone. Who may see it is checked by clinicalMailOnly. */
+export async function mailboxReviewed(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const id = String(req.params.id);
+    if (!isId(id) || !await markEmailReviewed(id, req.user!.hospitalId)) {
+      res.status(404).json({ message: "That email was not found" });
+      return;
+    }
+    res.status(204).end();
   } catch (error) {
     next(error);
   }

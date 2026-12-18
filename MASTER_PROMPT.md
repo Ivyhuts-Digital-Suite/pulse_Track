@@ -1578,3 +1578,101 @@ Do NOT alter any layout structure, API calls, or component behavior. Do NOT run 
 - **Other:** the browser `theme-color` is updated.
 
 Checks: frontend `tsc --noEmit` and `npm run build` pass, and all 49 mailbox UI checks pass.
+
+### 53. Mailbox "Internal server error" on Database Timeouts — December 18, 2026
+
+````text
+On localhost:5173/mailbox, the "Sent" tab is showing "Internal server error" (500).
+Please investigate:
+1. Check the backend route and controller handling the Mailbox "Sent" emails API (and compare it with "Received").
+2. Check if it's related to the recently updated `GMAIL_REFRESH_TOKEN` or `GOOGLE_DRIVE_REFRESH_TOKEN` in `.env`, a missing/null field, or a database/Gmail API error.
+3. Run or trace the endpoint to find the exact error message and stack trace.
+4. Fix the issue cleanly without altering unrelated UI or logic, and tell me what caused it.
+5. Do not push to GitHub yet — just fix it locally so I can test first.
+````
+
+**Implemented:**
+- **Cause:** the 500 was not caused by the Sent tab, the Gmail or Drive refresh tokens, or any missing field. The backend log showed it lost its connection to Neon Postgres while checking the user's session in `requireAuth` (`connect ETIMEDOUT` on every Neon address, then `Connection terminated due to connection timeout` and `read ECONNRESET`). The error handler turned that into a bare "Internal server error". Traced again once the connection was back, every Mailbox call (status, Received, Sent, unseen, seen) returned 200 for every role.
+- **Fix** (`config/db.ts`, `middleware/error.middleware.ts`):
+  - Opening a database connection is retried once after a network failure. Queries themselves are never retried, so nothing runs twice.
+  - A connection that breaks mid-query is closed instead of being reused.
+  - A database that can't be reached now gets a 503, "The database could not be reached. Please try again in a moment.", and a one-line log.
+  - Other errors still get a 500 with the full log.
+- **Note:** `tsx watch` does not reload when `.env` changes, so the dev server must be restarted to use updated refresh tokens.
+
+### 54. Registering From Email, Mailbox Review and Sent Details, Data Reset — December 18, 2026
+
+````text
+Bug fixes + Mailbox improvements + clean database reset in Pulse Track:
+
+Part 1 — Fix Unmatched Email Queue & Email Sending:
+1. When registering a new patient from an incoming review email (e.g., "Ananya Verification" from [redacted]), automatically mark that source email as processed/linked to the newly created patient/journey AND attach its documents to that journey, so it immediately disappears from the "emails waiting for review" queue on Overview.
+2. Only show the "This ID number is already registered... Attach to Existing Patient" prompt for genuinely NEW subsequent emails matching an existing patient's ID number — never on the original email used to register that patient.
+3. Verify the document-request email sending step triggered after patient registration ("email sent to...") — confirm it sends via Gmail API / backend logs with no silent failure, and fix it if needed.
+
+Part 2 — Mailbox Received & Sent Improvements:
+4. In Mailbox → Received, when a user opens an email that shows the "Received · Waiting for review" badge and views it, automatically mark it as reviewed/seen so the "Waiting for review" badge clears and turns into a normal "Received" / "Reviewed" status (and update the unseen badge count accordingly).
+5. In Mailbox → Sent, make sure every email sent at ANY stage of a patient's journey/claim (e.g., document request, hospital/insurer emails, follow-ups, updates) is logged and displayed clearly with the corresponding stage, recipient, subject, and patient/claim reference.
+
+Part 3 — Clean Reset of Test Data (Keep Schema, Users & Workflow Intact):
+6. Delete ALL existing transactional/test data from the database:
+   - All registered patients and their journeys/claims
+   - All linked, unmatched, received, sent, and dismissed emails
+   - All attachments/document records linked to those patients/emails
+7. Do NOT drop tables, alter the schema, delete user/login accounts, tenant configs, roles, or OAuth/environment settings.
+8. Keep the exact same existing UI, routes, and workflows unchanged and ready for new patients and emails.
+9. Do NOT push to GitHub yet — apply everything locally, verify it works cleanly, and summarize what you changed and deleted.
+````
+
+**Implemented:** the sender's email address in the prompt was replaced with `[redacted]`.
+
+**1–2. Waiting email:**
+- **Cause:** registering a patient from a waiting email created the patient first and then copied the documents. The copy failed (the Google sign-in was being replaced at the time). The failure was only logged, so the email stayed in the queue, and its ID number now matched the new patient, which produced the "already registered… Attach to Existing Patient" prompt on the email the patient came from.
+- **Documents read first:** registration now reads the email's documents from Gmail before creating anyone. If Gmail fails, nobody is registered and the error is shown.
+- **Source recorded:** the journey records the email it came from (`sourceEmailId` in its data). Filing is tried twice.
+- **If filing still fails:**
+  - The queue shows the email as that patient's ("… was registered from this email"), with a **File Documents** button.
+  - It is never offered as an "already registered" or sender match, and is never auto-registered again.
+  - Every mail check retries filing it on stage 1.
+
+**3. Document request:** verified in Gmail itself. The "Documents needed" email logged at registration is in Gmail's Sent folder, from the hospital mailbox to the patient. Every journey email goes through one send function; it records the email only after Gmail accepts it and raises a visible error otherwise. The new Gmail and Drive refresh tokens both work.
+
+**4. Mailbox Received:**
+- Opening a "Waiting for review" email marks it **Received · Reviewed** for everyone, through `POST /gmail/mailbox/:id/reviewed` (clinical-visibility rules apply), and refreshes the unread counts.
+- This adds one nullable column, `email_messages.reviewed_at`, through the startup migration. Nothing was dropped or changed.
+
+**5. Mailbox Sent:**
+- Every journey email is listed with a new **Stage** column (e.g. "1 · Patient Docs").
+- The recipient type (Patient, Hospital, Insurer / TPA) appears under the address, alongside the subject and the patient/claim link.
+
+**6–8. Reset:**
+- **Deleted:** the 1 patient, their journey, the 1 sent email, and the 2 audit entries about them. There were no claims, files or chats.
+- **Received emails:** the 5 real ones had all content wiped (sender, subject, body, attachments, links) and became the blank Gmail-ID markers the app already uses, so the mail check does not pull the last week of test mail back in. All 24 rows are now such markers.
+- **Kept:** users, hospital, email contacts, Gmail state, the settings audit history, and the schema apart from the new column. A backup was kept locally, outside the repository.
+
+**Checks:**
+- Backend and frontend typecheck and build.
+- Backend journey test: 111 checks pass.
+- New registration and mailbox test: 25 checks pass, covering Gmail down, filing failing then retried, the normal path, Reviewed, and Sent details.
+- Mailbox UI test: 49 checks pass; three row clicks were moved off the new column's links.
+
+### 55. Google Drive Upload Timeout — December 18, 2026
+
+````text
+In Pulse Track backend, Google Drive uploads are failing with:
+`[API] Google Drive save failed The operation was aborted due to timeout`
+
+Please investigate and fix:
+1. Check where the Google Drive upload / save request sets its timeout (e.g. `AbortSignal.timeout(...)`, `fetch` timeout, or axios/client timeout) and increase it to a safe value like 60000 ms (60 seconds).
+2. Also check if any unnecessary parallel uploads or large buffer handling are slowing down the upload, and make sure the Drive error log prints the full underlying error/timeout duration for clarity.
+3. Do NOT push to GitHub yet — apply the fix locally so I can test with "Retry filing".
+````
+
+**Implemented:**
+- **Timeout:** the Drive client set a 30-second limit on every request, uploads included (`drive.client.ts`). It is now `driveTimeoutMs = 60000` (60 seconds).
+- **Speed:** uploads were already one file at a time, never in parallel, and photos are shrunk before upload, so there was nothing to remove.
+- **Log:** each step of an upload is now labelled (finding the Drive folder, finding the patient's folder, uploading the file). A failure logs one line with the error name and message, code, HTTP status, Google's reason, the step, how long it ran against the limit, the file size and any underlying cause. Google's error object is not printed whole, since it carries the request and its credentials.
+- **Checks:**
+  - A simulated timeout logs, for example, `Google Drive save failed: TimeoutError: The operation was aborted due to timeout · code 23 · while uploading the file · after 62 ms (limit 60000 ms per request) · file 2344 KB`.
+  - Read-only folder lookups against the real Drive answered in 0.6–1.7 s.
+  - Backend typecheck passes.

@@ -123,7 +123,7 @@ async function buildContext(hospitalId: string, ownAddress: string): Promise<Con
   };
 }
 
-interface DownloadedAttachment extends EmailAttachment {
+export interface DownloadedAttachment extends EmailAttachment {
   content: Buffer | null;
   /** Too large to copy: listed on the journey so the operator knows to fetch it from Gmail. */
   oversize?: boolean;
@@ -369,12 +369,26 @@ async function assignIfFree(hospitalId: string, emailId: string, journeyId: stri
   }
 }
 
-/** Files waiting hospital and insurer mail whose sender has since become known. Patients' mail stays for review. */
+/**
+ * Files waiting hospital and insurer mail whose sender has since become known. Patients' mail stays for review,
+ * except mail a patient was registered from whose documents could not be copied then: it is filed on their journey.
+ */
 async function refileUnmatched(hospitalId: string, context: Context): Promise<number> {
   let filed = 0;
+  const registeredFrom = new Map((await listJourneys(hospitalId)).flatMap((journey) =>
+    journey.data.sourceEmailId ? [[journey.data.sourceEmailId, journey._id] as const] : []));
   for (const email of await listUnmatchedEmails(hospitalId)) {
     if (filed >= refilesPerRun) break;
     if (email.direction !== "INBOUND") continue;
+    const source = registeredFrom.get(email._id);
+    if (source) {
+      try {
+        if (await assignIfFree(hospitalId, email._id, source, 1, "PATIENT")) filed += 1;
+      } catch (error) {
+        console.error("The documents of a registered patient's email could not be filed", error instanceof Error ? error.message : error);
+      }
+      continue;
+    }
     const sender = senderType(email.fromAddress, context);
     if (sender === "UNKNOWN" || sender === "PATIENT") continue;
     // Mail that has waited is only filed when it names its patient: the set of active patients may have changed since.
@@ -512,6 +526,19 @@ export async function identifyWaiting(hospitalId: string, emailId: string, texts
   return { journeyId: placement.journeyId };
 }
 
+/** A waiting message's attachments, read from Gmail before anything is changed for it. */
+export interface PreparedFiling {
+  attachments: DownloadedAttachment[];
+}
+
+/** Reads a waiting message's attachments from Gmail. Null when it is no longer waiting. */
+export async function prepareFiling(hospitalId: string, emailId: string): Promise<PreparedFiling | null> {
+  const existing = await findEmail(emailId, hospitalId);
+  if (!existing || existing.journeyId) return null;
+  const gateway = mailGateway();
+  return { attachments: await download(gateway, await gateway.message(existing.gmailId)) };
+}
+
 /** Files a message that could not be matched automatically on the journey the operator chose. */
 export async function assignUnmatched(
   hospitalId: string,
@@ -520,20 +547,24 @@ export async function assignUnmatched(
   stage: StageNumber,
   /** Set when the sender is now recognised. An operator's choice keeps the stored type. */
   recognised?: SenderType,
+  /** Attachments already read from Gmail, so that they are not read twice. */
+  prepared?: PreparedFiling,
 ): Promise<"assigned" | "missing"> {
-  const existing = await findEmail(emailId, hospitalId);
-  if (!existing || existing.journeyId) return "missing";
-  const gateway = mailGateway();
-  const message = await gateway.message(existing.gmailId);
-  const attachments = await download(gateway, message);
+  let attachments = prepared?.attachments;
+  if (!attachments) {
+    const ready = await prepareFiling(hospitalId, emailId);
+    if (!ready) return "missing";
+    attachments = ready.attachments;
+  }
+  const downloaded = attachments;
   return filing(async (client, uploaded) => {
     const journey = await findJourney(journeyId, hospitalId, { client, lock: true });
     const email = await findEmail(emailId, hospitalId, client);
     if (!journey || !email || email.journeyId) return "missing";
     const senderType = recognised ?? (email.senderType !== "UNKNOWN" ? email.senderType : stage === 1 ? "PATIENT" : stage === 2 ? "HOSPITAL" : "INSURER");
     const suggestion = senderType === "INSURER" ? classifyInsurerReply(email.subject, email.body) ?? undefined : undefined;
-    await assignEmail(emailId, journeyId, stage, { senderType, suggestion }, summaries(attachments), client);
-    await applyToJourney(journey, { ...email, stage, senderType, suggestion }, attachments, client, uploaded);
+    await assignEmail(emailId, journeyId, stage, { senderType, suggestion }, summaries(downloaded), client);
+    await applyToJourney(journey, { ...email, stage, senderType, suggestion }, downloaded, client, uploaded);
     return "assigned";
   });
 }

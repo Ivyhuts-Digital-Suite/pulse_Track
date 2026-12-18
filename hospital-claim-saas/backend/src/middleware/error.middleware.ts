@@ -1,5 +1,6 @@
 import type { ErrorRequestHandler } from "express";
 import multer from "multer";
+import { isConnectionError } from "../config/db";
 import { DriveError, DriveNotConfiguredError } from "../modules/drive/drive.client";
 import { GmailNotConfiguredError } from "../modules/gmail/gmail.client";
 import { isUniqueViolation } from "../repositories/shared";
@@ -45,6 +46,13 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
       return;
     }
     res.status(502).json({ message: "Google could not complete the request. Please try again." });
+    return;
+  }
+
+  if (isConnectionError(error)) {
+    // The full error lists every address tried; its message and code say what happened.
+    console.error(`Database unreachable: ${(error as Error).message || "connection failed"} (${String((error as { code?: unknown }).code ?? "no code")})`);
+    res.status(503).json({ message: "The database could not be reached. Please try again in a moment." });
     return;
   }
 

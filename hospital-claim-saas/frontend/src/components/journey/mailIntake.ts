@@ -149,7 +149,7 @@ export async function registerFromWaitingMail(autoRegister: boolean): Promise<vo
     const { data } = await axiosClient.get<JourneyEmail[]>("/gmail/unmatched");
     // Oldest first.
     // Patients' own mail is included: a returning patient whose earlier claim is finished has no open journey to file it on.
-    const waiting = data.filter((email) => (email.senderType === "UNKNOWN" || email.senderType === "PATIENT") && email.attachments.length > 0 && !email.registering && !attempted.has(email._id)).reverse();
+    const waiting = data.filter((email) => (email.senderType === "UNKNOWN" || email.senderType === "PATIENT") && email.attachments.length > 0 && !email.registering && !email.registeredAs && !attempted.has(email._id)).reverse();
     for (const email of waiting.slice(0, emailsPerRun)) {
       attempted.add(email._id);
       notes.set(email._id, "Reading the documents…");
@@ -191,11 +191,7 @@ export async function registerFromWaitingMail(autoRegister: boolean): Promise<vo
         });
         notes.delete(email._id);
         if (response.data.filed) window.dispatchEvent(new CustomEvent("patient-from-mail", { detail: response.data.patientName }));
-        else {
-          const match = await findRegistered(draft.uhid).catch(() => null);
-          if (match) matches.set(email._id, match);
-          notes.set(email._id, `${response.data.filingError} Use Attach to try again.`);
-        }
+        // Otherwise the queue shows the email as this patient's, with a button to file its documents.
         announce("claims-updated");
       } catch (failure) {
         const { code, existingPatient: existing } = await failureDetails(failure);

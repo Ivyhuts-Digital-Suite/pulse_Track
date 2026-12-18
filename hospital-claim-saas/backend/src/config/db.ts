@@ -15,16 +15,50 @@ pool.on("error", (error) => console.error("Idle Postgres connection failed", err
 
 export type Queryable = Pool | PoolClient;
 
+const networkCodes = new Set(["ECONNRESET", "ETIMEDOUT", "ECONNREFUSED", "EPIPE", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH"]);
+
+/** Whether the database could not be reached or dropped the connection, rather than rejecting the query itself. */
+export function isConnectionError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const code = (error as { code?: unknown }).code;
+  return (typeof code === "string" && networkCodes.has(code)) || /connection terminated|connection timeout/i.test(error.message);
+}
+
+/**
+ * Takes a connection from the pool, trying once more when the network fails on the way: a brief blip, or a
+ * sleeping database waking up. Only opening the connection is retried, never a query, so nothing runs twice.
+ */
+async function connect(): Promise<PoolClient> {
+  try {
+    return await pool.connect();
+  } catch (error) {
+    if (!isConnectionError(error)) throw error;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return pool.connect();
+  }
+}
+
 export async function query<Row extends QueryResultRow>(
   text: string,
   values: unknown[] = [],
   client: Queryable = pool,
 ): Promise<Row[]> {
-  return (await client.query<Row>(text, values)).rows;
+  if (client !== pool) return (await client.query<Row>(text, values)).rows;
+  const connection = await connect();
+  let failure: unknown;
+  try {
+    return (await connection.query<Row>(text, values)).rows;
+  } catch (error) {
+    failure = error;
+    throw error;
+  } finally {
+    // A broken connection is closed rather than handed to the next request.
+    connection.release(isConnectionError(failure) ? (failure as Error) : undefined);
+  }
 }
 
 export async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
+  const client = await connect();
   try {
     await client.query("BEGIN");
     const result = await work(client);

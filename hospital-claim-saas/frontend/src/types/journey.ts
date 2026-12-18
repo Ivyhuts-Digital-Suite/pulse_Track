@@ -167,6 +167,8 @@ export interface JourneyEmail {
   provisional?: boolean;
   /** On waiting messages: the registered patients who use the sender's address. */
   senderPatients?: PatientMatch[];
+  /** On waiting messages: the patient registered from this email, whose documents are not filed yet. */
+  registeredAs?: { patientId: string; fullName: string; journeyId: string };
 }
 
 /** A registered patient that a waiting email may belong to. */

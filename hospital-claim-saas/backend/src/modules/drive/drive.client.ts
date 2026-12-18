@@ -80,10 +80,23 @@ const isMissing = (error: unknown): boolean => (error as { code?: number | strin
 
 const quoted = (value: string): string => value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 
+/** How long one Drive request may take. A large scan on a slow connection needs the longest. */
+export const driveTimeoutMs = 60000;
+
+/** Notes which part of a Drive call failed, for the log. */
+async function step<T>(name: string, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error && typeof error === "object" && !("driveStep" in error)) Object.assign(error, { driveStep: name });
+    throw error;
+  }
+}
+
 function googleGateway(): DriveGateway {
   const credentials = driveOauthClient();
   credentials.setCredentials({ refresh_token: env.GOOGLE_DRIVE_REFRESH_TOKEN });
-  const api = drive({ version: "v3", auth: credentials, timeout: 30000 });
+  const api = drive({ version: "v3", auth: credentials, timeout: driveTimeoutMs });
   const folderType = "application/vnd.google-apps.folder";
   const folders = new Map<string, Promise<string>>();
 
@@ -116,13 +129,13 @@ function googleGateway(): DriveGateway {
   }
 
   async function create(file: DriveUpload): Promise<DriveCopy> {
-    const root = await folder("root", env.GOOGLE_DRIVE_FOLDER_NAME || defaultFolderName);
-    const parent = await folder(file.folder, file.folder, root);
-    const { data } = await api.files.create({
+    const root = await step("finding the Drive folder", () => folder("root", env.GOOGLE_DRIVE_FOLDER_NAME || defaultFolderName));
+    const parent = await step("finding the patient's Drive folder", () => folder(file.folder, file.folder, root));
+    const { data } = await step("uploading the file", () => api.files.create({
       requestBody: { name: file.name, parents: [parent] },
       media: { mimeType: file.mimeType, body: Readable.from(file.content) },
       fields: "id, webViewLink, md5Checksum",
-    });
+    }));
     return { id: data.id!, link: data.webViewLink ?? undefined, md5: data.md5Checksum ?? undefined };
   }
 

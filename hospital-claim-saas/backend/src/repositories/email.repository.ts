@@ -116,6 +116,8 @@ export interface MailboxRecord extends EmailRecord {
   journeyPatientId?: string;
   /** Stored since this person last looked at this tab of the Mailbox. */
   unseen: boolean;
+  /** When someone first opened it in the Mailbox, for received mail. */
+  reviewedAt?: Date;
 }
 
 // A blanked message kept only so that it is not read again has nothing to show.
@@ -135,7 +137,7 @@ export async function listMailbox(hospitalId: string, userId: string, direction:
   const rows = await query<MailboxRecord & { createdAt?: Date }>(
     `SELECT m.*, journeys.claim_id AS "journeyClaimId", journeys.patient_id AS "journeyPatientId",
        (NOT m.dismissed AND m."createdAt" > ${seenSince(direction === "INBOUND" ? "received_seen_at" : "sent_seen_at")}) AS unseen
-     FROM (SELECT ${columns}, dismissed, created_at AS "createdAt" FROM email_messages
+     FROM (SELECT ${columns}, dismissed, reviewed_at AS "reviewedAt", created_at AS "createdAt" FROM email_messages
            WHERE hospital_id = $1 AND direction = $3 ${notBlank} ${clinicalOnly ? clinicalPart : ""} ORDER BY sent_at DESC LIMIT 200) m
      LEFT JOIN journeys ON journeys.id = m."journeyId"
      ORDER BY m."sentAt" DESC`,
@@ -154,6 +156,16 @@ export async function unseenMail(hospitalId: string, userId: string, clinicalOnl
      ORDER BY created_at DESC LIMIT 1000`,
     [hospitalId, userId],
   );
+}
+
+/** Opening a received email in the Mailbox marks it reviewed, once. False when there is no such email. */
+export async function markEmailReviewed(id: string, hospitalId: string): Promise<boolean> {
+  const rows = await query<{ id: string }>(
+    `UPDATE email_messages SET reviewed_at = COALESCE(reviewed_at, now())
+     WHERE id = $1 AND hospital_id = $2 AND direction = 'INBOUND' RETURNING id`,
+    [id, hospitalId],
+  );
+  return rows.length > 0;
 }
 
 /** Looking at a tab of the Mailbox counts its mail as seen; without a direction, both tabs. */

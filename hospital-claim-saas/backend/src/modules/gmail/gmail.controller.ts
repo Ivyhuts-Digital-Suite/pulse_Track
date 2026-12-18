@@ -30,7 +30,7 @@ import { consentPage, escapeHtml } from "../shared/consentPage";
 import { gmailAccess } from "./gmail.access";
 import { canStartGmailConsent, gmailScopes, isGmailConfigured, mailGateway, oauthClient } from "./gmail.client";
 import { canSeeEmail } from "./gmail.mailbox";
-import { assignUnmatched, autoSync, identifyWaiting, recheckFiling, renewWatch, syncMailbox, unmatchedAttachment } from "./gmail.sync";
+import { assignUnmatched, autoSync, identifyWaiting, prepareFiling, recheckFiling, renewWatch, syncMailbox, unmatchedAttachment } from "./gmail.sync";
 import { waitingEmails } from "./gmail.waiting";
 
 /** Blocks accounts that may not use the mailbox, and explains when Gmail is not set up. */
@@ -291,6 +291,10 @@ export async function registerFromEmail(req: Request, res: Response, next: NextF
     }
     const given = parsed.data.patient as z.infer<typeof patientSchema>;
     send(res, await whileClaimed(req.user!.hospitalId, emailId, async () => {
+      // The documents are read from Gmail first. When Gmail cannot be reached, nobody is registered, so the
+      // email is not left behind next to a patient made from it.
+      const prepared = await prepareFiling(req.user!.hospitalId, emailId);
+      if (!prepared) return alreadyFiled;
       const created = await registerPatient(req.user!, {
         ...given,
         uhid,
@@ -320,19 +324,31 @@ export async function registerFromEmail(req: Request, res: Response, next: NextF
       // The patient exists from here on, so a failure is reported alongside them rather than as a failed registration.
       try {
         const cleared = (parsed.data.cleared ?? []) as string[];
-        if (Object.keys(fields).length > 0 || cleared.length > 0) {
-          await transaction(async (client) => {
-            const journey = await findJourney(journeyId, req.user!.hospitalId, { client, lock: true });
-            if (journey) await saveJourneyData(journey._id, {
-              ...journey.data,
+        const reviewedFields = Object.keys(fields).length > 0 || cleared.length > 0;
+        await transaction(async (client) => {
+          const journey = await findJourney(journeyId, req.user!.hospitalId, { client, lock: true });
+          // Remembered so that the email is never offered for this patient again, and is filed later if not now.
+          if (journey) await saveJourneyData(journey._id, {
+            ...journey.data,
+            sourceEmailId: emailId,
+            ...(reviewedFields ? {
               fields: { ...journey.data.fields, "1": { ...fields, ...journey.data.fields?.["1"] } },
               manualFields: { ...journey.data.manualFields, "1": cleared },
-            }, client);
-          });
-        }
-        filed = await assignUnmatched(req.user!.hospitalId, emailId, journeyId, 1, "PATIENT") === "assigned";
+            } : {}),
+          }, client);
+        });
       } catch (error) {
-        console.error("The new patient's documents could not be filed", error instanceof Error ? error.message : error);
+        console.error("The details read from the new patient's email could not be saved", error instanceof Error ? error.message : error);
+      }
+      // Tried twice, since a copy to Drive can fail for a moment. Mail checks keep trying after that.
+      for (let attempt = 1; attempt <= 2 && !filed; attempt += 1) {
+        try {
+          const outcome = await assignUnmatched(req.user!.hospitalId, emailId, journeyId, 1, "PATIENT", prepared);
+          filed = outcome === "assigned";
+          if (outcome === "missing") break;
+        } catch (error) {
+          console.error(`The new patient's documents could not be filed (attempt ${attempt})`, error instanceof Error ? error.message : error);
+        }
       }
       await recordAuditEvent(req.user!, journeyId, "PATIENT_REGISTERED_FROM_EMAIL", { reviewed, filed });
       return {
@@ -342,7 +358,7 @@ export async function registerFromEmail(req: Request, res: Response, next: NextF
           patientId: created.patient._id,
           patientName: created.patient.fullName,
           filed,
-          ...(filed ? {} : { filingError: "The patient was registered, but the email's documents could not be filed." }),
+          ...(filed ? {} : { filingError: "The patient was registered, but the email's documents could not be filed yet. The next mail check files them, or use File Documents to try now." }),
           hospitalRequest: created.hospitalRequest,
         },
       };

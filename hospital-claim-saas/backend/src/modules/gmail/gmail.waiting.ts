@@ -17,7 +17,16 @@ export async function waitingEmails(hospitalId: string) {
     ].filter(Boolean).map((address) => address!.toLowerCase())),
   }));
   const summaries = new Map<string, Awaited<ReturnType<typeof episodeSummary>>>();
+  // The patient each email was registered as. Such an email is only ever filed on them, never offered as a match.
+  const registeredFrom = new Map(journeys.flatMap((journey) => {
+    const patient = patients.find((item) => item._id === journey.patientId);
+    return journey.data.sourceEmailId && patient
+      ? [[journey.data.sourceEmailId, { patientId: patient._id, fullName: patient.fullName, journeyId: journey._id }] as const]
+      : [];
+  }));
   return Promise.all(emails.map(async (email) => {
+    const registeredAs = registeredFrom.get(email._id);
+    if (registeredAs) return { ...email, senderPatients: [], registeredAs };
     const senderPatients = [];
     for (const { patient, addresses } of owners) {
       if (email.direction !== "INBOUND" || !addresses.has(email.fromAddress)) continue;

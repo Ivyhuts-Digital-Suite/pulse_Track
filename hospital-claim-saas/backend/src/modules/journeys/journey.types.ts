@@ -116,6 +116,8 @@ export interface JourneyData {
   notices?: Partial<Record<NoticeKind, PatientNotice>>;
   /** Structured details saved for each stage, keyed by stage number. */
   fields?: Record<string, Record<string, string>>;
+  /** The waiting email this patient was registered from. Its documents belong on stage 1 of this journey. */
+  sourceEmailId?: string;
   hospital?: {
     requestedAt?: string;
     requestedTo?: string;

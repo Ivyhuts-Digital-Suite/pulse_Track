@@ -39,8 +39,10 @@ function UnmatchedRow({ email, journeys, onDone, onGone, onRegister }: RowProps)
   const [reading, setReading] = useState(false);
   // Changes when a reading finishes, to show what it found.
   const [, setChecked] = useState(0);
-  const match = patientMatch(email._id);
-  const senderPatients = email.senderPatients ?? [];
+  // An email a patient was registered from belongs to them alone: it is never offered as a match for them.
+  const registeredAs = email.registeredAs;
+  const match = registeredAs ? undefined : patientMatch(email._id);
+  const senderPatients = registeredAs ? [] : email.senderPatients ?? [];
   const unread = unreadFiles(email._id);
   // The ID number in the documents says who they are about; without it, the sender's address is the guide.
   const targets = match ? [match] : senderPatients;
@@ -146,15 +148,17 @@ function UnmatchedRow({ email, journeys, onDone, onGone, onRegister }: RowProps)
         </p>
       )}
       {email.holdReason && <p role="note" className="mt-1.5 text-[11px] font-medium text-amber-800">{email.holdReason}</p>}
-      {intakeNote(email._id) && <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-amber-800">{intakeNote(email._id)?.startsWith("Reading") && <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-gold" aria-hidden="true" />}{intakeNote(email._id)}</p>}
+      {registeredAs && <p role="note" className="mt-1.5 text-[11px] font-medium text-amber-800">{registeredAs.fullName} was registered from this email, but its documents are not on their journey yet. The next mail check files them, or file them now.</p>}
+      {!registeredAs && intakeNote(email._id) && <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-amber-800">{intakeNote(email._id)?.startsWith("Reading") && <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-gold" aria-hidden="true" />}{intakeNote(email._id)}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
+        {registeredAs && <button type="button" disabled={locked} onClick={() => void act(() => axiosClient.post(`/gmail/unmatched/${email._id}/assign`, { journeyId: registeredAs.journeyId, stage: 1 }), `Documents filed on stage 1 for ${registeredAs.fullName}.`)} className={primaryClass}>File Documents on {registeredAs.fullName}</button>}
         {targets.map((target) => (
           <span key={target.patientId} className="contents">
             <button type="button" disabled={locked} onClick={() => void attach(target, false)} className={primaryClass}>Attach to Existing Patient ({target.fullName})</button>
             {target.canStartNew && target.activeJourneyId && <button type="button" disabled={locked} onClick={() => void attach(target, true)} className={secondaryClass}>Start New Claim{targets.length > 1 ? ` (${target.fullName})` : ""}</button>}
           </span>
         ))}
-        {!match && (email.senderType === "UNKNOWN" || email.senderType === "PATIENT") && (
+        {!match && !registeredAs && (email.senderType === "UNKNOWN" || email.senderType === "PATIENT") && (
           <button type="button" disabled={locked || reading} onClick={register} className={accentClass}>{reading ? "Reading documents…" : "Register New Patient"}</button>
         )}
         <select aria-label="Patient journey" value={journeyId} onChange={(event) => setJourneyId(event.target.value)} className={`${inputClass} !w-auto max-w-xs !py-1.5 !text-xs`}>

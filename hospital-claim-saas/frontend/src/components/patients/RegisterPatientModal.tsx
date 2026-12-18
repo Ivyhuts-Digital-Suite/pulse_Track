@@ -7,7 +7,7 @@ import { readAadhaarImage } from "../../lib/ocr/aadhaar";
 import { extractFromDocument } from "../../lib/ocr/documentText";
 import { compressImage } from "../../lib/ocr/imagePrep";
 import { isIdName, patientFromDocuments, type PatientDraft } from "../../lib/ocr/patientDetails";
-import { clearMatch, findRegistered, noteMatch, type EmailDraft } from "../journey/mailIntake";
+import { clearMatch, findRegistered, type EmailDraft } from "../journey/mailIntake";
 import { errorMessage, failureDetails, goneMessage, isNoLongerWaiting, secondaryClass } from "../journey/ui";
 import type { EmailContact, GmailStatus, PatientMatch } from "../../types/journey";
 import { loadImage } from "../../lib/ocr/imagePrep";
@@ -535,9 +535,9 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
         }
         if (!data.filed) {
           setUnfiled(data.patientId);
-          const match = await findRegistered(idDigits).catch(() => null);
-          if (match) noteMatch(fromEmail.id, match);
-          stopWithWarning(`${data.filingError ?? "The patient was registered, but the email's documents could not be filed."} The email is still waiting.${replacementError}${hospitalError}`, "The patient was registered, but the email's documents were not filed.");
+          // The queue now shows the email as this patient's, not as a match for an existing one.
+          window.dispatchEvent(new CustomEvent("mail-updated"));
+          stopWithWarning(`${data.filingError ?? "The patient was registered, but the email's documents could not be filed yet."}${replacementError}${hospitalError}`, "The patient was registered, but the email's documents were not filed yet.");
           return;
         }
         if (replacementError || hospitalError) {

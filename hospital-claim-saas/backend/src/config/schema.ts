@@ -173,6 +173,8 @@ ALTER TABLE email_messages ADD COLUMN IF NOT EXISTS claimed_at timestamptz;
 -- Why a message is waiting for a person, and how a filed one was matched.
 ALTER TABLE email_messages ADD COLUMN IF NOT EXISTS hold_reason text;
 ALTER TABLE email_messages ADD COLUMN IF NOT EXISTS match_basis text;
+-- When someone first opened a waiting received email in the Mailbox. It then shows as reviewed rather than waiting.
+ALTER TABLE email_messages ADD COLUMN IF NOT EXISTS reviewed_at timestamptz;
 
 CREATE TABLE IF NOT EXISTS email_contacts (
   id           text PRIMARY KEY,

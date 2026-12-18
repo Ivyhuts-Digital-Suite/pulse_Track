@@ -9,7 +9,7 @@ import { errorMessage, formatDateTime, secondaryClass } from "../components/jour
 import { useAuth } from "../context/AuthContext";
 import { canUseMailbox } from "../data/roles";
 import { readableName } from "../lib/files";
-import { fileKindLabels, type FileKind, type GmailStatus, type JourneyEmail, type SyncResult } from "../types/journey";
+import { fileKindLabels, stageShortTitles, type FileKind, type GmailStatus, type JourneyEmail, type SyncResult } from "../types/journey";
 
 type Direction = "INBOUND" | "OUTBOUND";
 
@@ -28,7 +28,7 @@ interface MailboxAttachment {
 interface MailboxEmail extends Omit<JourneyEmail, "attachments"> {
   journeyId?: string;
   attachments: MailboxAttachment[];
-  status: "MATCHED" | "WAITING" | "DISMISSED" | "SENT";
+  status: "MATCHED" | "WAITING" | "REVIEWED" | "DISMISSED" | "SENT";
   claimId: string | null;
   claimNumber: string | null;
   patientName: string | null;
@@ -45,9 +45,13 @@ interface Unseen {
 const statuses = {
   MATCHED: { label: "Received · Matched", className: "bg-emerald-50 text-emerald-800" },
   WAITING: { label: "Received · Waiting for review", className: "bg-amber-50 text-amber-800" },
+  REVIEWED: { label: "Received · Reviewed", className: "bg-surface-3 text-ink" },
   DISMISSED: { label: "Received · Dismissed", className: "bg-surface-3 text-muted" },
   SENT: { label: "Sent", className: "bg-sky-50 text-sky-800" },
 };
+
+/** Who the other side of an email is, for mail the app could tell. */
+const parties: Record<JourneyEmail["senderType"], string> = { PATIENT: "Patient", HOSPITAL: "Hospital", INSURER: "Insurer / TPA", UNKNOWN: "" };
 
 const addressOf = (email: MailboxEmail): string => email.direction === "OUTBOUND" ? email.toAddress : email.fromAddress;
 
@@ -177,6 +181,20 @@ function Mailbox({ clinical }: { clinical: boolean }) {
     }
   }
 
+  /** Opens an email. Opening one that waits for review marks it reviewed, for everyone. */
+  function open(email: MailboxEmail): void {
+    if (email.status !== "WAITING") {
+      setSelected(email);
+      return;
+    }
+    const reviewed: MailboxEmail = { ...email, status: "REVIEWED", unseen: false };
+    setSelected(reviewed);
+    setList((previous) => previous && { ...previous, emails: previous.emails.map((item) => item._id === email._id ? reviewed : item) });
+    void axiosClient.post(`/gmail/mailbox/${email._id}/reviewed`)
+      .then(() => window.dispatchEvent(new CustomEvent("mailbox-count")))
+      .catch(() => undefined);
+  }
+
   const ready = status?.allowed && status.configured;
   const emails = list?.direction === direction ? list.emails : null;
 
@@ -204,22 +222,23 @@ function Mailbox({ clinical }: { clinical: boolean }) {
         ))}
       </div>
       <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-        <table className="w-full min-w-[820px] text-left text-sm">
+        <table className="w-full min-w-[900px] text-left text-sm">
           <thead className="bg-surface-2 text-xs uppercase text-muted">
-            <tr><th className="px-4 py-3">Status</th><th className="px-4 py-3">{direction === "INBOUND" ? "From" : "To"}</th><th className="px-4 py-3">Subject</th><th className="px-4 py-3">Patient / Claim</th><th className="px-4 py-3">Files</th><th className="px-4 py-3">Time</th></tr>
+            <tr><th className="px-4 py-3">Status</th><th className="px-4 py-3">{direction === "INBOUND" ? "From" : "To"}</th><th className="px-4 py-3">Subject</th><th className="px-4 py-3">Patient / Claim</th><th className="px-4 py-3">Stage</th><th className="px-4 py-3">Files</th><th className="px-4 py-3">Time</th></tr>
           </thead>
           <tbody className="divide-y divide-line">
             {emails?.map((email) => (
-              <tr key={email._id} onClick={() => setSelected(email)} data-unseen={email.unseen ? "true" : undefined} className={`cursor-pointer align-top ${email.unseen ? "bg-surface-2 hover:bg-surface-3" : "hover:bg-surface-2"}`}>
+              <tr key={email._id} onClick={() => open(email)} data-unseen={email.unseen ? "true" : undefined} className={`cursor-pointer align-top ${email.unseen ? "bg-surface-2 hover:bg-surface-3" : "hover:bg-surface-2"}`}>
                 <td className="px-4 py-3">
                   <span className="flex items-center gap-1.5">
                     {email.unseen && <span role="img" aria-label="New" title="New since you last looked" className="h-2 w-2 shrink-0 rounded-full bg-gold" />}
                     <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ${statuses[email.status].className}`}>{statuses[email.status].label}</span>
                   </span>
                 </td>
-                <td className={`max-w-[14rem] break-all px-4 py-3 text-xs ${email.unseen ? "font-semibold text-ink" : "text-muted"}`}>{addressOf(email)}</td>
+                <td className={`max-w-[14rem] break-all px-4 py-3 text-xs ${email.unseen ? "font-semibold text-ink" : "text-muted"}`}>{addressOf(email)}{parties[email.senderType] && <span className="mt-0.5 block text-[11px] font-normal text-muted-dim">{parties[email.senderType]}</span>}</td>
                 <td className="max-w-xs px-4 py-3"><button type="button" className={`break-words text-left text-xs text-ink underline-offset-2 hover:underline ${email.unseen ? "font-bold" : "font-medium"}`}>{email.subject || "(no subject)"}</button></td>
                 <td className="px-4 py-3 text-xs"><Linked email={email} /></td>
+                <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">{email.stage ? `${email.stage} · ${stageShortTitles[email.stage]}` : "—"}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">{email.attachments.length > 0 ? <span className="inline-flex items-center gap-1"><Paperclip size={12} />{email.attachments.length}</span> : "—"}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">{formatDateTime(email.sentAt)}</td>
               </tr>
