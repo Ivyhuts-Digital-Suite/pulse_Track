@@ -60,22 +60,27 @@ export function Sidebar() {
   const unseen = useUnseenMail(canUseMailbox(user?.role));
   const shown = canUseMailbox(user?.role) ? [...links, { to: "/mailbox", label: "Mailbox", icon: Mail }] : links;
   return (
-    <aside className="sticky top-0 z-30 flex h-28 w-full shrink-0 flex-col bg-slate-950 p-3 text-white md:h-screen md:w-64 md:overflow-y-auto md:p-5">
+    <aside className="sticky top-0 z-30 flex h-28 w-full shrink-0 flex-col border-b border-line-edge bg-chrome p-3 text-ink md:h-screen md:border-b-0 md:border-r md:w-64 md:overflow-y-auto md:p-5">
       <div className="mb-2 flex items-center gap-3 md:mb-9">
-        <span className="rounded-xl bg-teal-500 p-2"><Activity size={21} /></span>
-        <div><p className="font-semibold">Pulse Track</p><p className="text-xs text-slate-400">Claims workspace</p></div>
+        <span className="rounded-xl border border-line-strong bg-surface-2 p-2 text-gold"><Activity size={21} /></span>
+        <div><p className="font-semibold">Pulse Track</p><p className="text-xs text-muted-dim">Claims workspace</p></div>
       </div>
       <nav className="flex gap-1 md:flex-col md:gap-2">
         {shown.map(({ to, label, icon: Icon }) => (
+          // The open page: a 3px gold bar on a soft gold-to-plum pill, with a gold icon.
           <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) =>
-            `flex items-center gap-1 rounded-lg px-1.5 py-2.5 text-xs sm:gap-2 sm:px-2 sm:text-sm md:gap-3 md:px-3 ${isActive ? "bg-teal-700 text-white" : "text-slate-300 hover:bg-slate-800"}`
+            `flex items-center gap-1 rounded-lg px-1.5 py-2.5 text-xs sm:gap-2 sm:px-2 sm:text-sm md:gap-3 md:px-3 ${isActive ? "bg-gradient-to-r from-gold/[0.14] via-glow/25 to-glow/10 font-medium text-ink shadow-[inset_3px_0_0_0_rgb(var(--pt-gold))]" : "text-muted transition-colors hover:bg-surface-2 hover:text-ink"}`
           }>
-            <Icon size={18} className="hidden shrink-0 min-[375px]:block" />{label}
-            {to === "/mailbox" && unseen > 0 && <span aria-label={`${unseen} new`} className="ml-auto rounded-full bg-amber-400 px-1.5 text-[10px] font-bold leading-4 text-slate-950">{unseen > 99 ? "99+" : unseen}</span>}
+            {({ isActive }) => (
+              <>
+                <Icon size={18} className={`hidden shrink-0 min-[375px]:block ${isActive ? "text-gold" : ""}`} />{label}
+                {to === "/mailbox" && unseen > 0 && <span aria-label={`${unseen} new`} className="ml-auto rounded-full bg-gold px-1.5 text-[10px] font-bold leading-4 text-on-gold">{unseen > 99 ? "99+" : unseen}</span>}
+              </>
+            )}
           </NavLink>
         ))}
       </nav>
-      <p className="mt-auto hidden pt-8 text-xs text-slate-500 md:block">{user?.role?.replace("_", " ")}</p>
+      <p className="mt-auto hidden pt-8 text-xs text-muted md:block">{user?.role?.replace("_", " ")}</p>
     </aside>
   );
 }

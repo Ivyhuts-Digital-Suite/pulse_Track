@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Inbox, RefreshCw } from "lucide-react";
+import { FileText, Image as ImageIcon, Inbox, RefreshCw } from "lucide-react";
 import { axiosClient } from "../../api/axiosClient";
 import { readableName } from "../../lib/files";
 import { DocumentPreview } from "./DocumentPreview";
 import { RegisterPatientModal } from "../patients/RegisterPatientModal";
 import { checkEmail, draftFor, forgetEmail, intakeNote, patientMatch, unreadFiles, type EmailDraft } from "./mailIntake";
 import type { GmailStatus, JourneyEmail, JourneySummary, PatientMatch, StageNumber, SyncResult } from "../../types/journey";
-import { errorMessage, failureDetails, formatDateTime, goneMessage, inputClass, isNoLongerWaiting, primaryClass, secondaryClass } from "./ui";
+import { accentClass, errorMessage, failureDetails, formatDateTime, ghostClass, goneMessage, inputClass, isNoLongerWaiting, primaryClass, secondaryClass } from "./ui";
 
 export function describeSync(result: SyncResult): string {
   const parts = [`${result.matched} filed`, `${result.unmatched} unmatched`];
@@ -116,17 +116,17 @@ function UnmatchedRow({ email, journeys, onDone, onGone, onRegister }: RowProps)
   }
 
   return (
-    <li className="rounded-lg border border-slate-200 bg-white p-3">
-      <p className="break-words text-xs font-semibold text-slate-800">{email.subject || "(no subject)"}</p>
-      <p className="mt-0.5 break-all text-[11px] text-slate-500">{email.fromAddress} · {formatDateTime(email.sentAt)} · {email.attachments.length} attachment{email.attachments.length === 1 ? "" : "s"}</p>
-      <p className="mt-1 line-clamp-2 break-words text-xs text-slate-600">{email.body}</p>
+    <li className="rounded-lg border border-line border-l-[3px] border-l-gold bg-gold/[0.04] p-3 transition-colors hover:border-gold/35 hover:border-l-gold">
+      <p className="break-words text-xs font-semibold text-ink">{email.subject || "(no subject)"}</p>
+      <p className="mt-0.5 break-all text-[11px] text-muted">{email.fromAddress} · {formatDateTime(email.sentAt)} · {email.attachments.length} attachment{email.attachments.length === 1 ? "" : "s"}</p>
+      <p className="mt-1 line-clamp-2 break-words text-xs text-muted">{email.body}</p>
       {email.attachments.length > 0 && (
         <ul className="mt-1.5 flex flex-wrap gap-1">
           {email.attachments.map((item, index) => (
             <li key={`${item.name}-${index}`} className="max-w-full">
               {!item.skipped && readableName.test(item.name)
-                ? <button type="button" disabled={locked} onClick={() => { setError(""); setOpenKey(String(index)); }} title={`Review ${item.name}`} className="max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700 underline-offset-2 hover:bg-teal-50 hover:underline">{item.name}</button>
-                : <span title={item.name} className="block max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700">{item.name}</span>}
+                ? <button type="button" disabled={locked} onClick={() => { setError(""); setOpenKey(String(index)); }} title={`Review ${item.name}`} className="inline-flex max-w-full items-center gap-1 rounded-full border border-line-strong bg-surface-2 px-2 py-0.5 text-[11px] text-muted transition-colors hover:border-gold/35 hover:bg-surface-3 hover:text-ink">{item.mimeType.startsWith("image/") ? <ImageIcon size={11} className="shrink-0" aria-hidden="true" /> : <FileText size={11} className="shrink-0" aria-hidden="true" />}<span className="truncate">{item.name}</span></button>
+                : <span title={item.name} className="inline-flex max-w-full items-center gap-1 rounded-full border border-line bg-surface-2 px-2 py-0.5 text-[11px] text-muted-dim">{item.mimeType.startsWith("image/") ? <ImageIcon size={11} className="shrink-0" aria-hidden="true" /> : <FileText size={11} className="shrink-0" aria-hidden="true" />}<span className="truncate">{item.name}</span></span>}
             </li>
           ))}
         </ul>
@@ -136,9 +136,9 @@ function UnmatchedRow({ email, journeys, onDone, onGone, onRegister }: RowProps)
           {email.attachments.map((item, index) => item.skipped && <li key={`${item.name}-${index}`} className="break-words">{item.name}: {item.skipped}</li>)}
         </ul>
       )}
-      {!match && senderPatients.length > 0 && <p className="mt-1.5 text-[11px] text-slate-600">Sent from an address used by {senderPatients.map((item) => item.fullName).join(" and ")}. Check the documents before attaching; someone else may use this address.</p>}
-      {targets.some((item) => !item.activeJourneyId) && <p className="mt-1.5 text-[11px] text-slate-600">Their earlier claim is finished, so attaching starts a new claim journey under the same patient.</p>}
-      {email.registering && <p role="status" className="mt-1.5 text-[11px] font-medium text-teal-800">Being registered or filed. This takes a moment…</p>}
+      {!match && senderPatients.length > 0 && <p className="mt-1.5 text-[11px] text-muted">Sent from an address used by {senderPatients.map((item) => item.fullName).join(" and ")}. Check the documents before attaching; someone else may use this address.</p>}
+      {targets.some((item) => !item.activeJourneyId) && <p className="mt-1.5 text-[11px] text-muted">Their earlier claim is finished, so attaching starts a new claim journey under the same patient.</p>}
+      {email.registering && <p role="status" className="mt-1.5 text-[11px] font-medium text-ink">Being registered or filed. This takes a moment…</p>}
       {unread.length > 0 && (
         <p role="alert" className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-medium text-amber-800">
           Could not read {unread.join(", ")}.
@@ -146,7 +146,7 @@ function UnmatchedRow({ email, journeys, onDone, onGone, onRegister }: RowProps)
         </p>
       )}
       {email.holdReason && <p role="note" className="mt-1.5 text-[11px] font-medium text-amber-800">{email.holdReason}</p>}
-      {intakeNote(email._id) && <p className="mt-1.5 text-[11px] font-medium text-amber-800">{intakeNote(email._id)}</p>}
+      {intakeNote(email._id) && <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-amber-800">{intakeNote(email._id)?.startsWith("Reading") && <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-gold" aria-hidden="true" />}{intakeNote(email._id)}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {targets.map((target) => (
           <span key={target.patientId} className="contents">
@@ -155,7 +155,7 @@ function UnmatchedRow({ email, journeys, onDone, onGone, onRegister }: RowProps)
           </span>
         ))}
         {!match && (email.senderType === "UNKNOWN" || email.senderType === "PATIENT") && (
-          <button type="button" disabled={locked || reading} onClick={register} className={secondaryClass}>{reading ? "Reading documents…" : "Register New Patient"}</button>
+          <button type="button" disabled={locked || reading} onClick={register} className={accentClass}>{reading ? "Reading documents…" : "Register New Patient"}</button>
         )}
         <select aria-label="Patient journey" value={journeyId} onChange={(event) => setJourneyId(event.target.value)} className={`${inputClass} !w-auto max-w-xs !py-1.5 !text-xs`}>
           <option value="">Choose patient</option>
@@ -167,7 +167,7 @@ function UnmatchedRow({ email, journeys, onDone, onGone, onRegister }: RowProps)
           <option value={3}>Stage 3 · Insurer</option>
         </select>
         <button type="button" disabled={locked || !journeyId} onClick={() => void act(() => axiosClient.post(`/gmail/unmatched/${email._id}/assign`, { journeyId, stage }), "Email filed on the patient's journey.")} className={secondaryClass}>Assign</button>
-        <button type="button" disabled={locked} onClick={() => void act(() => axiosClient.delete(`/gmail/unmatched/${email._id}`), "Email dismissed.")} className={secondaryClass}>Dismiss</button>
+        <button type="button" disabled={locked} onClick={() => void act(() => axiosClient.delete(`/gmail/unmatched/${email._id}`), "Email dismissed.")} className={ghostClass}>Dismiss</button>
       </div>
       {error && <p role="alert" className="mt-1.5 text-xs text-rose-700">{error}</p>}
       {openKey !== null && <DocumentPreview items={previews} startKey={openKey} onClose={() => setOpenKey(null)} onFailure={(failure, item) => {
@@ -241,10 +241,10 @@ export function MailPanel({ journeys }: { journeys: JourneySummary[] }) {
   const ready = status.allowed && status.configured;
 
   return (
-    <div className="mb-4 rounded-xl border border-slate-200 bg-white p-3">
+    <div className="mb-4 rounded-xl border border-line bg-surface p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-2 text-xs text-slate-600">
-          <Inbox size={15} className="text-teal-700" />
+        <p className="flex items-center gap-2 text-xs text-muted">
+          <Inbox size={15} className="text-ink" />
           {ready
             ? `Gmail connected${status.userEmail ? ` (${status.userEmail})` : ""}. ${status.lastSyncedAt ? `Last checked ${formatDateTime(status.lastSyncedAt)}.` : "Not checked yet."}`
             : `${status.reason ?? "Gmail is not available."} Manual upload works on every stage.`}
@@ -256,7 +256,7 @@ export function MailPanel({ journeys }: { journeys: JourneySummary[] }) {
       {emails.length > 0 && (
         <details className="mt-2" open>
           <summary className="cursor-pointer text-xs font-semibold text-amber-800">{emails.length} email{emails.length === 1 ? "" : "s"} waiting for review</summary>
-          <p className="mt-1 text-xs text-slate-500">Open an attachment to check it, then attach the email to a patient, register a new one, or dismiss it.</p>
+          <p className="mt-1 text-xs text-muted">Open an attachment to check it, then attach the email to a patient, register a new one, or dismiss it.</p>
           <ul className="mt-2 max-h-96 space-y-2 overflow-y-auto">
             {emails.map((email) => (
               <UnmatchedRow key={email._id} email={email} journeys={journeys} onGone={removeGone} onRegister={(draft) => setRegistering({ email, draft })} onDone={(message) => { setEmails((previous) => previous.filter((item) => item._id !== email._id)); setNotice(message); window.dispatchEvent(new CustomEvent("claims-updated")); void load(); }} />

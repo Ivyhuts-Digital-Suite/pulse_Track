@@ -29,10 +29,10 @@ const progressLabels: Record<Exclude<Busy, "">, string> = {
 };
 
 function DetailInput({ field, value, auto, source, warning, disabled, onChange }: { field: DetailField; value: string; auto: boolean; source?: string; warning?: string; disabled: boolean; onChange: (value: string) => void }) {
-  const shared = { value, disabled, className: `${inputClass} ${warning ? "!border-amber-400 !bg-amber-50/50 focus:!ring-amber-300/40" : ""}` };
+  const shared = { value, disabled, className: `${inputClass} ${warning ? "!border-amber-400 !bg-amber-50 focus:!ring-amber-300/40" : ""}` };
   return (
     <div className={field.kind === "textarea" ? "sm:col-span-2" : ""}>
-    <label className="block text-xs font-medium text-slate-700">
+    <label className="block text-xs font-medium text-muted">
       <span className="mb-1 block">{field.label}</span>
       {field.kind === "decision" ? (
         <select {...shared} onChange={(event) => onChange(event.target.value)}>
@@ -397,28 +397,28 @@ export function StageDetailModal({
   const awaitingSubmission = stage === 3 && detail?.insurerState === "NOT_SUBMITTED";
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 backdrop-blur-[2px]" onMouseDown={(event) => event.target === event.currentTarget && close()}>
-      <section role="dialog" aria-modal="true" aria-labelledby="stage-detail-title" onDragOver={(event) => event.preventDefault()} onDrop={handleDrop} className="my-auto w-full max-w-5xl rounded-2xl border border-slate-200/80 bg-white shadow-2xl">
-        <div className="border-b border-slate-100 px-6 pb-3 pt-4">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-backdrop/75 p-4 backdrop-blur-[2px]" onMouseDown={(event) => event.target === event.currentTarget && close()}>
+      <section role="dialog" aria-modal="true" aria-labelledby="stage-detail-title" onDragOver={(event) => event.preventDefault()} onDrop={handleDrop} className="my-auto w-full max-w-5xl rounded-2xl border border-line bg-surface shadow-2xl">
+        <div className="border-b border-line px-6 pb-3 pt-4">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h2 id="stage-detail-title" className="text-lg font-semibold text-slate-900">Stage {stage} · {stageTitles[stage]}</h2>
+              <h2 id="stage-detail-title" className="text-lg font-semibold text-ink">Stage {stage} · {stageTitles[stage]}</h2>
               {detail && (
-                <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
                   <span>{detail.patientName} · {detail.claimNumber}</span>
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-700">{view?.label}</span>
+                  <span className="rounded-full bg-surface-3 px-2 py-0.5 font-medium text-muted">{view?.label}</span>
                   <span>Email reference {detail.tag}</span>
                 </p>
               )}
             </div>
-            <button type="button" aria-label="Close" autoFocus onClick={close} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600"><X size={18} /></button>
+            <button type="button" aria-label="Close" autoFocus onClick={close} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-dim hover:bg-surface-3 hover:text-muted"><X size={18} /></button>
           </div>
           {detail && <JourneyPath stages={detail.stages} currentStage={stage} closed={false} onSelect={chooseStage} />}
         </div>
         <input ref={fileInputRef} type="file" multiple accept={acceptedFiles} onChange={handleFile} className="sr-only" tabIndex={-1} aria-hidden="true" />
 
         {!detail ? (
-          <p className={`p-8 text-center text-sm ${error ? "text-rose-700" : "text-slate-500"}`}>{error || "Loading stage…"}</p>
+          <p className={`p-8 text-center text-sm ${error ? "text-rose-700" : "text-muted"}`}>{error || "Loading stage…"}</p>
         ) : (
           <div className="grid grid-cols-1 gap-6 p-6 md:grid-cols-12">
             <div className="space-y-3 md:col-span-5">
@@ -426,7 +426,7 @@ export function StageDetailModal({
                 <ul className="flex flex-wrap gap-1.5" aria-label="Documents on this stage">
                   {files.map((file) => (
                     <li key={file._id}>
-                      <button type="button" onClick={() => setSelectedId(file._id)} aria-pressed={file._id === current?._id} className={`${pillClass} ${file._id === current?._id ? "!border-teal-700 !bg-teal-50 !text-teal-800" : ""}`}>
+                      <button type="button" onClick={() => setSelectedId(file._id)} aria-pressed={file._id === current?._id} className={`${pillClass} ${file._id === current?._id ? "!border-line-strong !bg-surface-3 !text-ink" : ""}`}>
                         {file.verified && <CheckCircle2 size={12} className="text-emerald-700" />}{labels.get(file._id)}
                       </button>
                     </li>
@@ -434,27 +434,27 @@ export function StageDetailModal({
                 </ul>
               )}
               {current && (
-                <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 p-4">
+                <div className="rounded-xl border border-line bg-surface-2/80 p-4">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-medium text-sky-800">
                     {current.source === "EMAIL" ? <><Mail size={12} /> Received via Gmail</> : <><Upload size={12} /> Uploaded by Operator</>}
                   </span>
-                  <div className="mt-3 rounded-lg border border-slate-200 bg-white p-2 shadow-sm">
+                  <div className="mt-3 rounded-lg border border-line bg-surface p-2 shadow-sm">
                     {!previewable ? (
-                      <p className="flex h-32 items-center justify-center px-3 text-center text-xs text-slate-500">{current.hidden ? (current.source === "EMAIL" ? "Your account cannot open this email document." : "Your account cannot open documents stored in Google Drive.") : "No copy is stored. Open it in Gmail, or upload it with Replace."}</p>
+                      <p className="flex h-32 items-center justify-center px-3 text-center text-xs text-muted">{current.hidden ? (current.source === "EMAIL" ? "Your account cannot open this email document." : "Your account cannot open documents stored in Google Drive.") : "No copy is stored. Open it in Gmail, or upload it with Replace."}</p>
                     ) : !previewUrl ? (
-                      <p className="flex h-48 items-center justify-center text-xs text-slate-500">Loading preview…</p>
+                      <p className="flex h-48 items-center justify-center text-xs text-muted">Loading preview…</p>
                     ) : isPdf ? (
                       <iframe src={previewUrl} title={current.originalName} className="h-64 w-full rounded-md" />
                     ) : (
                       <img src={previewUrl} alt={current.originalName} className="max-h-64 w-full rounded-md object-contain" />
                     )}
                   </div>
-                  <p className="mt-2 flex items-center gap-1.5 break-all text-xs text-slate-600"><FileText size={13} className="shrink-0" /> {current.originalName}{current.verified && <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">Verified</span>}</p>
-                  <p className="mt-0.5 text-[11px] text-slate-400">{fileKindLabels[current.kind]} · {current.uploadedBy ? `${current.uploadedBy} · ` : ""}{new Date(current.uploadedAt).toLocaleString()}</p>
+                  <p className="mt-2 flex items-center gap-1.5 break-all text-xs text-muted"><FileText size={13} className="shrink-0" /> {current.originalName}{current.verified && <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">Verified</span>}</p>
+                  <p className="mt-0.5 text-[11px] text-muted-dim">{fileKindLabels[current.kind]} · {current.uploadedBy ? `${current.uploadedBy} · ` : ""}{new Date(current.uploadedAt).toLocaleString()}</p>
                   {current.storage === "DRIVE" && (
-                    <p className="mt-1 text-[11px] text-slate-500">
+                    <p className="mt-1 text-[11px] text-muted">
                       Stored in Google Drive
-                      {current.driveLink && <> · <a href={current.driveLink} target="_blank" rel="noreferrer" className="font-medium text-teal-800 underline">Open in Drive</a></>}
+                      {current.driveLink && <> · <a href={current.driveLink} target="_blank" rel="noreferrer" className="font-medium text-ink underline">Open in Drive</a></>}
                     </p>
                   )}
                   <div className="mt-3 flex flex-wrap gap-2">
@@ -463,7 +463,7 @@ export function StageDetailModal({
                       <>
                         {/* Stages 1 and 2 are verified by saving them. */}
                         {stage > 2 && (
-                        <button type="button" disabled={working || !current.stored} onClick={() => void change(() => axiosClient.patch<JourneyDetail>(`${base}/files/${current._id}`, { verified: !current.verified }), current.verified ? "Verification removed." : "Document verified.", "The document could not be updated.")} className={`${pillClass} ${current.verified ? "!border-emerald-300 !bg-emerald-50 !text-emerald-800" : "!border-teal-600 !text-teal-800"}`}>
+                        <button type="button" disabled={working || !current.stored} onClick={() => void change(() => axiosClient.patch<JourneyDetail>(`${base}/files/${current._id}`, { verified: !current.verified }), current.verified ? "Verification removed." : "Document verified.", "The document could not be updated.")} className={`${pillClass} ${current.verified ? "!border-emerald-300 !bg-emerald-50 !text-emerald-800" : "!border-line-strong !text-ink"}`}>
                           <CheckCircle2 size={14} /> {current.verified ? "Verified (undo)" : "Mark Verified"}
                         </button>
                         )}
@@ -474,7 +474,7 @@ export function StageDetailModal({
                     )}
                   </div>
                   {canEdit && !current.hidden && (
-                    <label className="mt-3 block text-xs font-medium text-slate-700">
+                    <label className="mt-3 block text-xs font-medium text-muted">
                       <span className="mb-1 block">This document is a</span>
                       <select value={current.kind} disabled={working} onChange={(event) => void change(() => axiosClient.patch<JourneyDetail>(`${base}/files/${current._id}`, { kind: event.target.value }), "Document type updated.", "The document type could not be changed.")} className={inputClass}>
                         {stageSettings[stage].kinds.map((option) => <option key={option} value={option}>{fileKindLabels[option]}</option>)}
@@ -484,29 +484,29 @@ export function StageDetailModal({
                 </div>
               )}
               {canEdit ? (
-                <div className="rounded-xl border-2 border-dashed border-teal-600/30 bg-slate-50/80 p-4 text-center">
-                  <p className="text-xs font-semibold text-slate-800">{current ? "Add another document" : "No email or document received for this stage yet"}</p>
-                  <p className="mt-1 text-[11px] text-slate-500">Drop files here or browse: {formatList}. Photos over 4 MB are compressed. Details are read automatically.</p>
+                <div className="rounded-xl border-2 border-dashed border-line-strong bg-surface-2/80 p-4 text-center">
+                  <p className="text-xs font-semibold text-ink">{current ? "Add another document" : "No email or document received for this stage yet"}</p>
+                  <p className="mt-1 text-[11px] text-muted">Drop files here or browse: {formatList}. Photos over 4 MB are compressed. Details are read automatically.</p>
                   <select aria-label="Document type to upload" value={kind} disabled={working} onChange={(event) => setUploadKind(event.target.value as FileKind)} className={`${inputClass} mt-3`}>
                     {stageSettings[stage].kinds.map((option) => <option key={option} value={option}>{fileKindLabels[option]}</option>)}
                   </select>
                   <button type="button" disabled={working} onClick={() => chooseFile(null)} className={`${primaryClass} mt-3`}><Upload size={13} /> Manual Upload</button>
                 </div>
               ) : !current ? (
-                <p className="rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-500">No documents on this stage. Your role can view it but cannot upload to it.</p>
+                <p className="rounded-xl bg-surface-2 p-4 text-center text-xs text-muted">No documents on this stage. Your role can view it but cannot upload to it.</p>
               ) : null}
             </div>
 
             <div className="space-y-3 md:col-span-7">
-              {working && <p role="status" className="inline-flex items-center gap-2 rounded-full bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-800"><span className="h-3 w-3 animate-spin rounded-full border-2 border-teal-600 border-t-transparent" />{progressLabels[busy as Exclude<Busy, "">]}</p>}
-              {!working && readingCount > 0 && <p role="status" className="inline-flex items-center gap-2 rounded-full bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-800"><span className="h-3 w-3 animate-spin rounded-full border-2 border-teal-600 border-t-transparent" />Reading {readingCount} document{readingCount === 1 ? "" : "s"}…</p>}
+              {working && <p role="status" className="inline-flex items-center gap-2 rounded-full bg-surface-3 px-3 py-1.5 text-xs font-medium text-ink"><span className="h-3 w-3 animate-spin rounded-full border-2 border-line-strong border-t-transparent" />{progressLabels[busy as Exclude<Busy, "">]}</p>}
+              {!working && readingCount > 0 && <p role="status" className="inline-flex items-center gap-2 rounded-full bg-surface-3 px-3 py-1.5 text-xs font-medium text-ink"><span className="h-3 w-3 animate-spin rounded-full border-2 border-line-strong border-t-transparent" />Reading {readingCount} document{readingCount === 1 ? "" : "s"}…</p>}
               {!working && notice && <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">{notice}</p>}
               {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</p>}
-              {!canEdit && <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">View only for your role.</p>}
+              {!canEdit && <p className="rounded-lg bg-surface-2 px-3 py-2 text-xs text-muted">View only for your role.</p>}
 
               {detail.onHold && detail.data.hold && (
-                <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-300 bg-slate-100 p-3 text-xs text-slate-800">
-                  <span><span className="font-semibold">On hold:</span> {detail.data.hold.reason} <span className="text-slate-500">· {detail.data.hold.by}, {new Date(detail.data.hold.at).toLocaleString()}</span></span>
+                <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface-3 p-3 text-xs text-ink">
+                  <span><span className="font-semibold">On hold:</span> {detail.data.hold.reason} <span className="text-muted">· {detail.data.hold.by}, {new Date(detail.data.hold.at).toLocaleString()}</span></span>
                   {detail.editableStages.includes(detail.data.hold.stage ?? detail.currentStage) && <button type="button" disabled={working} onClick={() => void runAction("resumeJourney", {}, "The journey was resumed.")} className={secondaryClass}>Resume</button>}
                 </div>
               )}
@@ -531,37 +531,37 @@ export function StageDetailModal({
                 }}
               />
 
-              {!awaitingSubmission && <form onSubmit={(event) => void save(event)} className="space-y-2.5 rounded-lg border border-slate-200 p-3">
-                <h4 className="text-xs font-semibold text-slate-800">Stage details</h4>
-                {stage > 2 && <p className="text-[11px] text-slate-500">Reference details read from the documents. Saving them does not change the claim status; use the action above for that.</p>}
+              {!awaitingSubmission && <form onSubmit={(event) => void save(event)} className="space-y-2.5 rounded-lg border border-line p-3">
+                <h4 className="text-xs font-semibold text-ink">Stage details</h4>
+                {stage > 2 && <p className="text-[11px] text-muted">Reference details read from the documents. Saving them does not change the claim status; use the action above for that.</p>}
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   {stageFields(stage).map((field) => (
                     <DetailInput key={field.key} field={field} value={fields[field.key] ?? ""} auto={unconfirmed.includes(field.key)} source={sources[field.key] && saved[field.key] === fields[field.key] ? sources[field.key] : undefined} warning={warnings[field.key]} disabled={!canEdit || working} onChange={(value) => { setEdited((previous) => ({ ...previous, [field.key]: value })); setNotice(""); }} />
                   ))}
                 </div>
                 {current && (
-                  <details className="rounded-lg border border-slate-200 px-3 py-2">
-                    <summary className="cursor-pointer text-xs font-medium text-slate-700">View Raw Extracted Text</summary>
-                    <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words text-[11px] text-slate-600">{current.rawText || "No text has been extracted from this file yet."}</pre>
+                  <details className="rounded-lg border border-line px-3 py-2">
+                    <summary className="cursor-pointer text-xs font-medium text-muted">View Raw Extracted Text</summary>
+                    <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words text-[11px] text-muted">{current.rawText || "No text has been extracted from this file yet."}</pre>
                   </details>
                 )}
                 {canEdit && (
                   <div className="space-y-2">
                     {review && (
-                      <div className="rounded-lg border border-slate-300 bg-slate-50 p-3">
-                        <label className="block text-xs font-medium text-slate-700">
+                      <div className="rounded-lg border border-line bg-surface-2 p-3">
+                        <label className="block text-xs font-medium text-muted">
                           <span className="mb-1 block">Reason</span>
                           <textarea aria-label="Reason for rejecting or holding" rows={2} maxLength={500} value={review.reason} onChange={(event) => setReview({ reason: event.target.value })} placeholder="What is wrong, or what is being waited for?" className={inputClass} />
                         </label>
                         <div className="mt-2 flex flex-wrap justify-end gap-2">
                           <button type="button" disabled={working} onClick={() => setReview(null)} className={secondaryClass}>Cancel</button>
                           <button type="button" disabled={working || review.reason.trim().length < 3} onClick={() => void stop("holdJourney")} className={secondaryClass}>Put on Hold</button>
-                          <button type="button" disabled={working || review.reason.trim().length < 3} onClick={() => void stop("rejectJourney")} className="inline-flex items-center gap-1.5 rounded-lg bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-50">Reject Journey</button>
+                          <button type="button" disabled={working || review.reason.trim().length < 3} onClick={() => void stop("rejectJourney")} className="inline-flex items-center gap-1.5 rounded-lg bg-rose-700 px-4 py-2 text-xs font-semibold text-ink hover:bg-rose-800 disabled:opacity-50">Reject Journey</button>
                         </div>
                       </div>
                     )}
                     <div className="flex flex-wrap items-center justify-end gap-2">
-                      {saveNote && <p role={incomplete ? "alert" : "status"} className={`mr-auto text-xs ${incomplete ? "font-medium text-amber-800" : "text-slate-500"}`}>{saveNote}</p>}
+                      {saveNote && <p role={incomplete ? "alert" : "status"} className={`mr-auto text-xs ${incomplete ? "font-medium text-amber-800" : "text-muted"}`}>{saveNote}</p>}
                       {canReview && !review && <button type="button" disabled={working} onClick={() => setReview({ reason: "" })} className={secondaryClass}>Reject / Hold</button>}
                       {dirty && <button type="button" disabled={working} onClick={() => setEdited(null)} className={secondaryClass}>Discard</button>}
                       <button type="submit" disabled={working || saveBlocked} className={primaryClass}>Save & Update Stage</button>
@@ -571,7 +571,7 @@ export function StageDetailModal({
               </form>}
 
               <EmailThread key={stage} emails={detail.emails} stage={stage} hiddenCount={detail.hiddenEmails} />
-              {detail.claimId && <p className="text-right text-xs"><Link to={`/claims/${detail.claimId}`} onClick={onClose} className="font-medium text-teal-800 underline">Open claim page</Link></p>}
+              {detail.claimId && <p className="text-right text-xs"><Link to={`/claims/${detail.claimId}`} onClick={onClose} className="font-medium text-ink underline">Open claim page</Link></p>}
             </div>
           </div>
         )}

@@ -115,18 +115,18 @@ export function RegisterPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-100 px-4 py-8 sm:px-6 lg:px-8">
+    <main className="min-h-screen bg-surface-3 px-4 py-8 sm:px-6 lg:px-8">
       <div className="mx-auto grid max-w-7xl items-start gap-6 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+        <section className="rounded-2xl border border-line bg-surface p-6 shadow-sm sm:p-8">
           <div className="mb-6">
-            <p className="text-sm font-semibold text-teal-700">Pulse Track</p>
-            <h1 className="mt-1 text-2xl font-bold text-slate-900">Create your account</h1>
-            <p className="mt-2 text-sm text-slate-500">Choose your hospital role and enter your staff details.</p>
+            <p className="text-sm font-semibold text-ink">Pulse Track</p>
+            <h1 className="mt-1 text-2xl font-bold text-ink">Create your account</h1>
+            <p className="mt-2 text-sm text-muted">Choose your hospital role and enter your staff details.</p>
           </div>
 
           <form onSubmit={(event) => void submit(event)} className="space-y-5">
             <fieldset>
-              <legend className="mb-3 text-sm font-semibold text-slate-800">Choose your role <span className="text-red-600">*</span></legend>
+              <legend className="mb-3 text-sm font-semibold text-ink">Choose your role <span className="text-red-600">*</span></legend>
               <div className="grid gap-3 sm:grid-cols-2">
                 {roles.map((item) => (
                   <button
@@ -137,29 +137,29 @@ export function RegisterPage() {
                       setRole(item.value);
                       setForm((previous) => ({ ...previous, department: "" }));
                     }}
-                    className={`rounded-xl border p-3 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
+                    className={`rounded-xl border p-3 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold ${
                       role === item.value
-                        ? "border-teal-700 bg-teal-50 ring-1 ring-teal-700"
-                        : "border-slate-200 bg-white hover:border-teal-400 hover:bg-slate-50"
+                        ? "border-line-strong bg-surface-3 ring-1 ring-line-focus"
+                        : "border-line bg-surface hover:border-line-strong hover:bg-surface-2"
                     }`}
                   >
-                    <span className="block text-sm font-semibold text-slate-900">{item.label}</span>
-                    <span className="mt-1 block text-xs leading-5 text-slate-600">{item.description}</span>
+                    <span className="block text-sm font-semibold text-ink">{item.label}</span>
+                    <span className="mt-1 block text-xs leading-5 text-muted">{item.description}</span>
                   </button>
                 ))}
               </div>
             </fieldset>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <label className="block text-sm font-medium text-slate-700 sm:col-span-2">
+              <label className="block text-sm font-medium text-muted sm:col-span-2">
                 Full Name <span className="text-red-600">*</span>
-                <input required maxLength={120} autoComplete="name" value={form.fullName} onChange={(event) => updateForm("fullName", event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+                <input required maxLength={120} autoComplete="name" value={form.fullName} onChange={(event) => updateForm("fullName", event.target.value)} className="mt-1 w-full rounded-lg border border-line px-3 py-2" />
               </label>
-              <label className="block text-sm font-medium text-slate-700 sm:col-span-2">
+              <label className="block text-sm font-medium text-muted sm:col-span-2">
                 Email <span className="text-red-600">*</span>
-                <input required type="email" maxLength={254} autoComplete="email" value={form.email} onChange={(event) => updateForm("email", event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+                <input required type="email" maxLength={254} autoComplete="email" value={form.email} onChange={(event) => updateForm("email", event.target.value)} className="mt-1 w-full rounded-lg border border-line px-3 py-2" />
               </label>
-              <label className="block text-sm font-medium text-slate-700 sm:col-span-2">
+              <label className="block text-sm font-medium text-muted sm:col-span-2">
                 Department
                 <SmartCombobox
                   id="register-department"
@@ -172,13 +172,13 @@ export function RegisterPage() {
                 />
                 {role && departmentLoadError && <span role="status" className="mt-1 block text-xs text-amber-700">{departmentLoadError}</span>}
               </label>
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-medium text-muted">
                 Password <span className="text-red-600">*</span>
-                <input required type="password" minLength={8} maxLength={128} autoComplete="new-password" value={form.password} onChange={(event) => updateForm("password", event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+                <input required type="password" minLength={8} maxLength={128} autoComplete="new-password" value={form.password} onChange={(event) => updateForm("password", event.target.value)} className="mt-1 w-full rounded-lg border border-line px-3 py-2" />
               </label>
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-medium text-muted">
                 Confirm Password <span className="text-red-600">*</span>
-                <input required type="password" minLength={8} maxLength={128} autoComplete="new-password" value={form.confirmPassword} onChange={(event) => updateForm("confirmPassword", event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+                <input required type="password" minLength={8} maxLength={128} autoComplete="new-password" value={form.confirmPassword} onChange={(event) => updateForm("confirmPassword", event.target.value)} className="mt-1 w-full rounded-lg border border-line px-3 py-2" />
               </label>
             </div>
 
@@ -187,14 +187,14 @@ export function RegisterPage() {
             </p>
             {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
             {success && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{success}</p>}
-            <button type="submit" disabled={submitting} className="w-full rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-slate-400">
+            <button type="submit" disabled={submitting} className="w-full rounded-lg bg-gold px-4 py-2.5 text-sm font-semibold text-on-gold transition hover:bg-gold-hover disabled:cursor-not-allowed disabled:bg-surface-4 disabled:text-muted">
               {submitting ? "Creating Account…" : "Create Account"}
             </button>
           </form>
 
-          <p className="mt-5 text-center text-sm text-slate-600">
+          <p className="mt-5 text-center text-sm text-muted">
             Already registered?{" "}
-            <Link to="/login" className="font-semibold text-teal-800 hover:underline">Sign in</Link>
+            <Link to="/login" className="font-semibold text-ink hover:underline">Sign in</Link>
           </p>
         </section>
         <QuickReferenceGuide />

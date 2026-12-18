@@ -1,9 +1,13 @@
 import axios from "axios";
 
-export const inputClass = "w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 transition focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/15 disabled:bg-slate-50 disabled:text-slate-600";
-export const pillClass = "inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50";
-export const primaryClass = "inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-teal-800 disabled:opacity-50";
-export const secondaryClass = "inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
+export const inputClass = "w-full rounded-lg border border-line bg-surface-2 px-3.5 py-2 text-sm text-ink transition focus:border-gold/70 focus:outline-none focus:ring-2 focus:ring-gold/25 disabled:bg-surface-2 disabled:text-muted";
+export const pillClass = "inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-3 disabled:opacity-50";
+export const primaryClass = "inline-flex items-center gap-1.5 rounded-lg bg-gold px-4 py-2 text-xs font-semibold text-on-gold shadow-sm hover:bg-gold-hover disabled:opacity-50";
+/** A secondary action that should still stand out: gold-tinted outline. */
+export const accentClass = "inline-flex items-center gap-1.5 rounded-lg border border-gold/40 bg-gold/10 px-4 py-2 text-xs font-semibold text-gold transition-colors hover:border-gold/60 hover:bg-gold/20 disabled:opacity-50";
+/** A quiet action, such as dismissing: no border, a faint red tint on hover. */
+export const ghostClass = "inline-flex items-center gap-1.5 rounded-lg border border-transparent px-3 py-2 text-xs font-medium text-muted transition-colors hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50";
+export const secondaryClass = "inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-surface-2 px-4 py-2 text-xs font-semibold text-ink hover:bg-surface-3 disabled:opacity-50";
 
 export function errorMessage(failure: unknown, fallback: string): string {
   if (axios.isAxiosError(failure)) return (failure.response?.data as { message?: string } | undefined)?.message || fallback;

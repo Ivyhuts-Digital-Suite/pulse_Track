@@ -99,10 +99,10 @@ export function CaseChatbox({ caseId }: { caseId: string }) {
   }
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5">
+    <section className="rounded-xl border border-line bg-surface p-5">
       <h2 className="font-semibold">Case chat</h2>
       <div ref={listRef} className="my-4 max-h-64 space-y-3 overflow-y-auto">
-        {messages.length === 0 && <p className="text-sm text-slate-500">No messages yet.</p>}
+        {messages.length === 0 && <p className="text-sm text-muted">No messages yet.</p>}
         {messages.map((message) => {
           const sender = typeof message.senderId === "string" ? undefined : message.senderId;
           const readerRoles = [...new Set(
@@ -112,15 +112,15 @@ export function CaseChatbox({ caseId }: { caseId: string }) {
           )];
 
           return (
-            <div key={message._id} className="rounded-lg bg-slate-50 p-3">
+            <div key={message._id} className="rounded-lg bg-surface-2 p-3">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="font-medium text-slate-700">{sender?.name ?? "Team member"}</span>
-                {sender && <span className="rounded-full bg-teal-50 px-2 py-0.5 font-medium text-teal-800">{roleLabels[sender.role]}</span>}
-                <span className="text-slate-500">{new Date(message.createdAt).toLocaleString()}</span>
+                <span className="font-medium text-muted">{sender?.name ?? "Team member"}</span>
+                {sender && <span className="rounded-full bg-surface-3 px-2 py-0.5 font-medium text-ink">{roleLabels[sender.role]}</span>}
+                <span className="text-muted">{new Date(message.createdAt).toLocaleString()}</span>
               </div>
-              <p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-800">{message.body}</p>
+              <p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink">{message.body}</p>
               {getUserId(message.senderId) === user?.id && readerRoles.length > 0 && (
-                <p className="mt-2 text-xs font-medium text-teal-700">Seen by {readerRoles.join(", ")}</p>
+                <p className="mt-2 text-xs font-medium text-ink">Seen by {readerRoles.join(", ")}</p>
               )}
             </div>
           );
@@ -128,8 +128,8 @@ export function CaseChatbox({ caseId }: { caseId: string }) {
       </div>
       {error && <p role="alert" className="mb-2 text-sm text-red-600">{error}</p>}
       <form onSubmit={(event) => void send(event)} className="flex gap-2">
-        <input value={body} onChange={(event) => setBody(event.target.value)} maxLength={5000} placeholder={`Message as ${user?.name ?? "team member"}`} className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm" />
-        <button disabled={sending} className="rounded-lg bg-teal-700 px-4 text-sm font-medium text-white disabled:bg-slate-400">{sending ? "Sending Message…" : "Send Message"}</button>
+        <input value={body} onChange={(event) => setBody(event.target.value)} maxLength={5000} placeholder={`Message as ${user?.name ?? "team member"}`} className="min-w-0 flex-1 rounded-lg border border-line px-3 py-2 text-sm" />
+        <button disabled={sending} className="rounded-lg bg-gold px-4 text-sm font-medium text-on-gold disabled:bg-surface-4 disabled:text-muted">{sending ? "Sending Message…" : "Send Message"}</button>
       </form>
     </section>
   );

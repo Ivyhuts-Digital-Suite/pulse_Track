@@ -103,7 +103,7 @@ export function SmartCombobox({
             setIsOpen(false);
           }
         }}
-        className="w-full rounded-lg border border-slate-300 py-2 pl-3 pr-9 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 disabled:bg-slate-50"
+        className="w-full rounded-lg border border-line py-2 pl-3 pr-9 text-sm outline-none focus:border-gold/70 focus:ring-2 focus:ring-gold/25 disabled:bg-surface-2"
       />
       <button
         type="button"
@@ -113,7 +113,7 @@ export function SmartCombobox({
         disabled={disabled}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => setIsOpen((open) => !open)}
-        className="absolute inset-y-0 right-0 flex w-9 items-center justify-center text-sm text-slate-400 transition hover:text-slate-700 disabled:cursor-not-allowed"
+        className="absolute inset-y-0 right-0 flex w-9 items-center justify-center text-sm text-muted-dim transition hover:text-muted disabled:cursor-not-allowed"
       >
         ▾
       </button>
@@ -121,9 +121,9 @@ export function SmartCombobox({
         <div
           id={`${id}-options`}
           role="listbox"
-          className="absolute left-0 right-0 top-full z-30 mt-1 max-h-56 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
+          className="absolute left-0 right-0 top-full z-30 mt-1 max-h-56 overflow-y-auto rounded-lg border border-line bg-surface py-1 shadow-lg"
         >
-          {menuHeading && <p className="border-b border-slate-100 px-3 py-2 text-xs font-medium text-slate-500">{menuHeading}</p>}
+          {menuHeading && <p className="border-b border-line px-3 py-2 text-xs font-medium text-muted">{menuHeading}</p>}
           {matchingOptions.map((option, index) => (
             <button
               key={option}
@@ -137,7 +137,7 @@ export function SmartCombobox({
                 setActiveIndex(-1);
                 setIsOpen(false);
               }}
-              className={`block w-full px-3 py-2 text-left text-sm ${index === activeIndex ? "bg-teal-50 text-teal-900" : "text-slate-700 hover:bg-teal-50 hover:text-teal-900"}`}
+              className={`block w-full px-3 py-2 text-left text-sm ${index === activeIndex ? "bg-surface-3 text-ink" : "text-muted hover:bg-surface-3 hover:text-ink"}`}
             >
               {highlightMatch(optionLabels?.get(option) ?? option, value)}
             </button>

@@ -71,38 +71,38 @@ export function SettingsPage() {
   return (
     <div>
       <h1 className="text-2xl font-bold">Settings</h1>
-      <p className="mt-1 text-sm text-slate-500">Hospital team and integration settings.</p>
+      <p className="mt-1 text-sm text-muted">Hospital team and integration settings.</p>
 
       {isAdmin && (
-        <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
+        <section className="mt-6 rounded-xl border border-line bg-surface p-5">
           <div className="flex items-center gap-3">
-            <Users className="text-teal-700" />
+            <Users className="text-ink" />
             <div>
               <h2 className="font-semibold">Pending Staff Approvals</h2>
-              <p className="text-sm text-slate-500">Review staff accounts before granting hospital access.</p>
+              <p className="text-sm text-muted">Review staff accounts before granting hospital access.</p>
             </div>
           </div>
           {error && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
           {notice && <p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
           {loading ? (
-            <p className="mt-5 text-sm text-slate-500">Loading staff accounts…</p>
+            <p className="mt-5 text-sm text-muted">Loading staff accounts…</p>
           ) : pendingUsers.length === 0 ? (
-            <p className="mt-5 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">No staff accounts are awaiting approval.</p>
+            <p className="mt-5 rounded-lg bg-surface-2 p-3 text-sm text-muted">No staff accounts are awaiting approval.</p>
           ) : (
-            <ul className="mt-5 divide-y divide-slate-100">
+            <ul className="mt-5 divide-y divide-line">
               {pendingUsers.map((staffUser) => (
                 <li key={staffUser._id} className="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <p className="font-medium text-slate-900">{staffUser.name}</p>
-                    <p className="mt-1 text-sm text-slate-600">{staffUser.email} · {roleLabels[staffUser.role]}</p>
-                    {staffUser.department && <p className="mt-1 text-xs text-slate-500">{staffUser.department}</p>}
+                    <p className="font-medium text-ink">{staffUser.name}</p>
+                    <p className="mt-1 text-sm text-muted">{staffUser.email} · {roleLabels[staffUser.role]}</p>
+                    {staffUser.department && <p className="mt-1 text-xs text-muted">{staffUser.department}</p>}
                   </div>
                   <div className="flex shrink-0 gap-2">
                     <button
                       type="button"
                       disabled={Boolean(updatingId)}
                       onClick={() => void updateStatus(staffUser, "ACTIVE")}
-                      className="rounded-md bg-teal-700 px-3 py-2 text-xs font-semibold text-white transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="rounded-md bg-gold px-3 py-2 text-xs font-semibold text-on-gold transition hover:bg-gold-hover disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {updatingId === staffUser._id ? "Activating…" : "Approve & Activate"}
                     </button>
@@ -110,7 +110,7 @@ export function SettingsPage() {
                       type="button"
                       disabled={Boolean(updatingId)}
                       onClick={() => void updateStatus(staffUser, "REJECTED")}
-                      className="rounded-md border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="rounded-md border border-red-200 bg-surface px-3 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {updatingId === staffUser._id ? "Rejecting…" : "Reject"}
                     </button>
@@ -122,18 +122,18 @@ export function SettingsPage() {
         </section>
       )}
 
-      <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
+      <section className="mt-6 rounded-xl border border-line bg-surface p-5">
         <div className="flex items-center gap-3">
-          <Users className="text-teal-700" />
+          <Users className="text-ink" />
           <div>
             <h2 className="font-semibold">Active Staff Directory</h2>
-            <p className="text-sm text-slate-500">Demo staff and approved hospital accounts available to the team.</p>
+            <p className="text-sm text-muted">Demo staff and approved hospital accounts available to the team.</p>
           </div>
         </div>
         {!isAdmin && error && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-        {loading && <p className="mt-4 text-sm text-slate-500">Loading active staff…</p>}
+        {loading && <p className="mt-4 text-sm text-muted">Loading active staff…</p>}
         <div className="mt-4 max-w-sm">
-          <label htmlFor="staff-department-filter" className="block text-sm font-medium text-slate-700">Filter by department</label>
+          <label htmlFor="staff-department-filter" className="block text-sm font-medium text-muted">Filter by department</label>
           <SmartCombobox
             id="staff-department-filter"
             value={departmentFilter}
@@ -145,20 +145,20 @@ export function SettingsPage() {
         </div>
         <ul className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {visibleActiveStaff.map((staffUser) => (
-            <li key={staffUser.email} className="rounded-lg border border-slate-100 bg-slate-50 p-3">
-              <p className="text-sm font-medium text-slate-900">{getStaffDisplayName(staffUser)}</p>
-              <p className="mt-1 text-xs text-slate-600">{staffUser.email} · {roleLabels[staffUser.role]}</p>
-              {staffUser.department && <p className="mt-1 text-xs text-slate-500">{staffUser.department}</p>}
+            <li key={staffUser.email} className="rounded-lg border border-line bg-surface-2 p-3">
+              <p className="text-sm font-medium text-ink">{getStaffDisplayName(staffUser)}</p>
+              <p className="mt-1 text-xs text-muted">{staffUser.email} · {roleLabels[staffUser.role]}</p>
+              {staffUser.department && <p className="mt-1 text-xs text-muted">{staffUser.department}</p>}
             </li>
           ))}
         </ul>
-        {!loading && visibleActiveStaff.length === 0 && <p className="mt-4 text-sm text-slate-500">No active staff match this department.</p>}
+        {!loading && visibleActiveStaff.length === 0 && <p className="mt-4 text-sm text-muted">No active staff match this department.</p>}
       </section>
 
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
-        <section className="rounded-xl border border-slate-200 bg-white p-5">
-          <div className="flex items-center gap-3"><Users className="text-teal-700" /><div><h2 className="font-semibold">Hospital team</h2><p className="text-sm text-slate-500">Manage tenant users and access roles.</p></div></div>
-          <p className="mt-5 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
+        <section className="rounded-xl border border-line bg-surface p-5">
+          <div className="flex items-center gap-3"><Users className="text-ink" /><div><h2 className="font-semibold">Hospital team</h2><p className="text-sm text-muted">Manage tenant users and access roles.</p></div></div>
+          <p className="mt-5 rounded-lg bg-surface-2 p-3 text-sm text-muted">
             {isAdmin ? "Staff approvals and access are managed above." : "Contact your hospital administrator to manage staff access."}
           </p>
         </section>

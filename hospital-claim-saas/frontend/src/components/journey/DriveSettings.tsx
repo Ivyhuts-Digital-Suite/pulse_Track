@@ -37,14 +37,14 @@ export function DriveSettings() {
   const ready = status?.allowed === true && status.configured;
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-2">
-      <div className="flex items-center gap-3"><HardDrive className="text-teal-700" /><div><h2 className="font-semibold">Google Drive storage</h2><p className="text-sm text-slate-500">Where uploaded and emailed documents are kept.</p></div></div>
+    <section className="rounded-xl border border-line bg-surface p-5 lg:col-span-2">
+      <div className="flex items-center gap-3"><HardDrive className="text-ink" /><div><h2 className="font-semibold">Google Drive storage</h2><p className="text-sm text-muted">Where uploaded and emailed documents are kept.</p></div></div>
 
       {status && (
-        <div className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+        <div className="mt-4 rounded-lg bg-surface-2 p-3 text-sm text-muted">
           <p>{ready ? `Connected. New documents are saved in the "${status.folderName}" folder, one sub-folder per patient journey.` : status.reason}</p>
-          {!status.configured && status.allowed && <p className="mt-1 text-xs text-slate-500">Fill in the GOOGLE_DRIVE_ values in the backend environment. Until then documents are kept in the database.</p>}
-          {ready && <p className="mt-1 text-xs text-slate-500">{status.waiting === 0 ? "No documents are waiting to be moved." : `${status.waiting} earlier document${status.waiting === 1 ? " is" : "s are"} still held in the database.`}</p>}
+          {!status.configured && status.allowed && <p className="mt-1 text-xs text-muted">Fill in the GOOGLE_DRIVE_ values in the backend environment. Until then documents are kept in the database.</p>}
+          {ready && <p className="mt-1 text-xs text-muted">{status.waiting === 0 ? "No documents are waiting to be moved." : `${status.waiting} earlier document${status.waiting === 1 ? " is" : "s are"} still held in the database.`}</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             {status.canConnect && <button type="button" disabled={busy} className={secondaryClass} onClick={() => void run(async () => {
               const { data } = await axiosClient.get<{ url: string }>("/drive/auth-url");

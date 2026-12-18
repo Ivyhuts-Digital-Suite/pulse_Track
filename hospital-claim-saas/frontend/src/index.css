@@ -2,10 +2,32 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * The "Pulse by IVYHUTS" palette, shared with Pulse Grow, Pulse Save and pulse.ivyhuts.com: rich royal-purple surfaces,
+ * a soft violet glow, neutral hairline borders, and a bright warm gold kept for the few things that should stand out.
+ * Each colour is given as RGB channels so that Tailwind can add opacity (tailwind.config.js maps them to names).
+ */
 :root {
+  --pt-bg: 26 13 43;            /* #1A0D2B page background, deep royal plum */
+  --pt-chrome: 21 10 34;        /* #150A22 sidebar and top header, a shade darker than the page */
+  --pt-surface: 38 21 58;       /* #26153A cards, panels, modals, email queue rows */
+  --pt-surface-2: 48 28 72;     /* #301C48 inputs, dropdowns, secondary buttons, hover */
+  --pt-surface-3: 58 36 86;     /* #3A2456 hover on raised areas, selected chips */
+  --pt-surface-4: 70 46 100;    /* #462E64 tracks, neutral chips, disabled buttons */
+  --pt-backdrop: 12 5 20;       /* behind modals */
+  --pt-glow: 124 58 199;        /* #7C3AC7 violet glow behind the top right of the page */
+  --pt-line: 255 255 255;       /* borders: white at low opacity (see tailwind.config.js) */
+  --pt-gold: 245 197 66;        /* #F5C542 primary CTA, active nav, focus rings, unread dot, key metric icons */
+  --pt-gold-hover: 234 179 8;   /* #EAB308 primary hover */
+  --pt-on-gold: 28 14 46;       /* #1C0E2E text and icons on gold */
+  --pt-text: 255 255 255;       /* #FFFFFF headings and big numbers */
+  --pt-muted: 190 178 208;      /* #BEB2D0 labels and body text, grey-lavender */
+  --pt-dim: 145 130 166;        /* #9182A6 timestamps, tenant ID, placeholders */
+
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #0f172a;
-  background: #f8fafc;
+  color-scheme: dark;
+  color: rgb(var(--pt-text));
+  background: rgb(var(--pt-bg));
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }
@@ -14,4 +36,56 @@ body {
   min-width: 320px;
   min-height: 100vh;
   margin: 0;
+  background:
+    radial-gradient(1200px 760px at 100% -10%, rgb(var(--pt-glow) / 0.42), transparent 70%),
+    radial-gradient(800px 500px at 0% 110%, rgb(var(--pt-glow) / 0.14), transparent 70%),
+    rgb(var(--pt-bg));
+  background-attachment: fixed;
+}
+
+@layer base {
+  /* Form controls without their own colours still read on the dark surfaces. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  select,
+  textarea {
+    background-color: rgb(var(--pt-surface-2));
+    color: rgb(var(--pt-text));
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: rgb(var(--pt-dim));
+  }
+  option,
+  optgroup {
+    background-color: rgb(var(--pt-surface-2));
+    color: rgb(var(--pt-text));
+  }
+  input:disabled,
+  select:disabled,
+  textarea:disabled {
+    color: rgb(var(--pt-muted));
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: rgb(var(--pt-gold));
+  }
+  input[type="file"]::file-selector-button {
+    border: 1px solid rgb(var(--pt-line) / 0.14);
+    border-radius: 0.375rem;
+    background-color: rgb(var(--pt-surface-2));
+    color: rgb(var(--pt-text));
+  }
+  ::selection {
+    background-color: rgb(var(--pt-gold) / 0.3);
+    color: rgb(var(--pt-text));
+  }
+}
+
+/* A disabled gold button turns plain muted plum, so only buttons that can be clicked show gold. */
+button.bg-gold:disabled {
+  background-color: rgb(var(--pt-surface-4));
+  color: rgb(var(--pt-dim));
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
 }

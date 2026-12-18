@@ -57,7 +57,7 @@ function calculateAge(dateOfBirth: string): string {
 const previewable = (attachment: { name: string; skipped?: string }): boolean => !attachment.skipped && readableName.test(attachment.name);
 
 const tabClass = (active: boolean): string =>
-  `max-w-full truncate rounded-full border px-3 py-1 text-[11px] font-medium ${active ? "border-teal-700 bg-teal-50 text-teal-800" : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"}`;
+  `max-w-full truncate rounded-full border px-3 py-1 text-[11px] font-medium ${active ? "border-line-strong bg-surface-3 text-ink" : "border-line bg-surface text-muted hover:bg-surface-2"}`;
 
 /** The attachment shown first: an ID document when one is recognisable by name. */
 function emailDocumentIndex(attachments: Array<{ name: string; skipped?: string }>): number {
@@ -611,20 +611,20 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/40 p-4 backdrop-blur-[2px]" onMouseDown={(event) => event.target === event.currentTarget && !submitting && onClose()}>
-      <section role="dialog" aria-modal="true" className="my-auto w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-backdrop/75 p-4 backdrop-blur-[2px]" onMouseDown={(event) => event.target === event.currentTarget && !submitting && onClose()}>
+      <section role="dialog" aria-modal="true" className="my-auto w-full max-w-4xl overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl">
+        <div className="flex items-center justify-between border-b border-line px-6 py-4">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">Register New Patient</h2>
-            <p className="mt-0.5 text-xs text-slate-500">Upload Aadhaar for instant OCR auto-fill or enter details manually</p>
+            <h2 className="text-lg font-semibold text-ink">Register New Patient</h2>
+            <p className="mt-0.5 text-xs text-muted">Upload Aadhaar for instant OCR auto-fill or enter details manually</p>
           </div>
-          <button type="button" aria-label="Close" disabled={submitting} onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600 disabled:cursor-not-allowed disabled:opacity-40"><X size={18} /></button>
+          <button type="button" aria-label="Close" disabled={submitting} onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-full text-muted-dim hover:bg-surface-3 hover:text-muted disabled:cursor-not-allowed disabled:opacity-40"><X size={18} /></button>
         </div>
         <form onSubmit={(event) => void registerPatient(event)} aria-busy={submitting}>
           {/* Nothing on the form can be changed while it is being saved. */}
           <fieldset disabled={submitting} className="m-0 min-w-0 border-0 p-0">
           <div className="grid grid-cols-1 gap-6 p-6 md:grid-cols-12">
-            <div onDragOver={(event) => event.preventDefault()} onDrop={handleDrop} className="flex h-full flex-col justify-between rounded-xl border border-slate-200/80 bg-slate-50/80 p-4 md:col-span-5">
+            <div onDragOver={(event) => event.preventDefault()} onDrop={handleDrop} className="flex h-full flex-col justify-between rounded-xl border border-line bg-surface-2/80 p-4 md:col-span-5">
               <input ref={fileInputRef} type="file" accept={acceptedFiles} onChange={handleFile} className="sr-only" />
               {fromEmail && fromEmail.attachments.length > 0 && (
                 <div role="tablist" aria-label="Documents in this email" className="mb-3 flex flex-wrap gap-1.5">
@@ -638,23 +638,23 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
                 <div>
                   {source && (
                     <div className="mb-2 flex items-center justify-between gap-2">
-                      <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${source === "EMAIL" ? "bg-sky-50 text-sky-800" : "bg-slate-100 text-slate-700"}`}>{source === "EMAIL" ? "Received via Email" : "Uploaded by Operator"}</span>
-                      <span className="truncate text-[11px] text-slate-500" title={previewName}>{previewName}</span>
+                      <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${source === "EMAIL" ? "bg-sky-50 text-sky-800" : "bg-surface-3 text-muted"}`}>{source === "EMAIL" ? "Received via Email" : "Uploaded by Operator"}</span>
+                      <span className="truncate text-[11px] text-muted" title={previewName}>{previewName}</span>
                     </div>
                   )}
-                  <div className="rounded-lg border border-slate-200 bg-white p-2 shadow-sm">
+                  <div className="rounded-lg border border-line bg-surface p-2 shadow-sm">
                     {needsFrame(previewType)
                       ? <iframe src={imagePreviewUrl} title="Document preview" className="h-64 w-full rounded-md" />
                       : <img src={imagePreviewUrl} alt="Uploaded Aadhaar preview" className="max-h-48 w-full rounded-md object-contain" />}
                   </div>
                   <div className="mt-3 flex justify-center gap-2">
-                    <button type="button" onClick={() => setIsPreviewOpen(true)} className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"><Eye size={14} /> {fromEmail ? "Preview Full Document" : "Preview Full Image"}</button>
-                    <button type="button" onClick={chooseReplacementImage} className="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">Replace</button>
-                    <button type="button" onClick={removeImage} className="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">Remove</button>
+                    <button type="button" onClick={() => setIsPreviewOpen(true)} className="inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-3"><Eye size={14} /> {fromEmail ? "Preview Full Document" : "Preview Full Image"}</button>
+                    <button type="button" onClick={chooseReplacementImage} className="rounded-full border border-line-strong bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-3">Replace</button>
+                    <button type="button" onClick={removeImage} className="rounded-full border border-line-strong bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-3">Remove</button>
                   </div>
                   <div className="mt-3 flex justify-center">
                     {scanning ? (
-                      <p className="inline-flex items-center gap-2 rounded-full bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-800"><span className="h-3 w-3 animate-spin rounded-full border-2 border-teal-600 border-t-transparent" />Scanning document...</p>
+                      <p className="inline-flex items-center gap-2 rounded-full bg-surface-3 px-3 py-1.5 text-xs font-medium text-ink"><span className="h-3 w-3 animate-spin rounded-full border-2 border-line-strong border-t-transparent" />Scanning document...</p>
                     ) : ocrCompleted ? (
                       <p role="status" className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800">✓ OCR Verified • {extractionStatus}</p>
                     ) : null}
@@ -662,13 +662,13 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
                   {ocrError && <p className="mt-2 text-center text-xs text-amber-700">{ocrError}</p>}
                 </div>
               ) : loadingEmailDocument ? (
-                <p className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white p-6 text-xs font-medium text-teal-800"><span className="h-3 w-3 animate-spin rounded-full border-2 border-teal-600 border-t-transparent" />Loading the email's document…</p>
+                <p className="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface p-6 text-xs font-medium text-ink"><span className="h-3 w-3 animate-spin rounded-full border-2 border-line-strong border-t-transparent" />Loading the email's document…</p>
               ) : (
-                <button type="button" onClick={chooseReplacementImage} className="cursor-pointer rounded-xl border-2 border-dashed border-teal-600/30 bg-white p-6 text-center transition hover:border-teal-600">
-                  <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-teal-50 text-teal-700"><Upload size={22} /></span>
-                  <span className="mt-3 block text-sm font-semibold text-slate-800">Upload Aadhaar Card</span>
-                  <span className="mt-1 block text-xs text-slate-500">{formatList} • Read immediately</span>
-                  <span className="mt-4 inline-flex rounded-full bg-teal-700 px-4 py-2 text-xs font-medium text-white">Browse File</span>
+                <button type="button" onClick={chooseReplacementImage} className="cursor-pointer rounded-xl border-2 border-dashed border-line-strong bg-surface p-6 text-center transition hover:border-line-strong">
+                  <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-surface-3 text-ink"><Upload size={22} /></span>
+                  <span className="mt-3 block text-sm font-semibold text-ink">Upload Aadhaar Card</span>
+                  <span className="mt-1 block text-xs text-muted">{formatList} • Read immediately</span>
+                  <span className="mt-4 inline-flex rounded-full bg-gold px-4 py-2 text-xs font-medium text-on-gold">Browse File</span>
                 </button>
               )}
               {fromEmail && !imagePreviewUrl && ocrError && (
@@ -688,11 +688,11 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
                   <button type="button" disabled={rereading} onClick={() => void readAgain()} className={`${secondaryClass} mt-2`}>{rereading ? "Reading…" : "Retry reading"}</button>
                 </div>
               )}
-              <p className="mt-4 flex items-center gap-1.5 text-[11px] text-slate-400"><Lock size={12} /> Auto-fills patient profile • All fields remain editable</p>
+              <p className="mt-4 flex items-center gap-1.5 text-[11px] text-muted-dim"><Lock size={12} /> Auto-fills patient profile • All fields remain editable</p>
             </div>
             <div className="space-y-4 md:col-span-7">
-              <label className="block text-xs font-medium text-slate-700"><span className="mb-1 block">Full Name *</span><input required value={patient.fullName} onChange={(event) => setPatient((p) => ({ ...p, fullName: event.target.value }))} className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 transition focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/15" /></label>
-              <label className="block text-xs font-medium text-slate-700"><span className="mb-1 flex items-center justify-between"><span>Patient ID / UHID (Aadhaar Number) *</span><span className="font-normal text-slate-400">Auto-fetched or manual</span></span><input required maxLength={14} value={patient.uhid} onChange={(event) => setPatient((p) => ({ ...p, uhid: formatEditableAadhaar(event.target.value) }))} placeholder="XXXX XXXX XXXX" className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 font-mono text-sm tracking-wide text-slate-900 transition focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/15" /></label>
+              <label className="block text-xs font-medium text-muted"><span className="mb-1 block">Full Name *</span><input required value={patient.fullName} onChange={(event) => setPatient((p) => ({ ...p, fullName: event.target.value }))} className="w-full rounded-lg border border-line bg-surface-2 px-3.5 py-2 text-sm text-ink transition focus:border-gold/70 focus:outline-none focus:ring-2 focus:ring-gold/25" /></label>
+              <label className="block text-xs font-medium text-muted"><span className="mb-1 flex items-center justify-between"><span>Patient ID / UHID (Aadhaar Number) *</span><span className="font-normal text-muted-dim">Auto-fetched or manual</span></span><input required maxLength={14} value={patient.uhid} onChange={(event) => setPatient((p) => ({ ...p, uhid: formatEditableAadhaar(event.target.value) }))} placeholder="XXXX XXXX XXXX" className="w-full rounded-lg border border-line bg-surface-2 px-3.5 py-2 font-mono text-sm tracking-wide text-ink transition focus:border-gold/70 focus:outline-none focus:ring-2 focus:ring-gold/25" /></label>
               {duplicate && (
                 <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
                   <p className="font-medium">This ID number is already registered to {duplicate.fullName}.</p>
@@ -700,30 +700,30 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
                     <>
                       <p className="mt-1">{duplicate.activeJourneyId ? "Attach this email to them instead of registering again." : "Their earlier claim is finished, so attaching starts a new claim journey."}</p>
                       <div className="mt-2 flex flex-wrap gap-2">
-                        <button type="button" onClick={() => void attachExisting(false)} className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-60">Attach to Existing Patient ({duplicate.fullName})</button>
+                        <button type="button" onClick={() => void attachExisting(false)} className="rounded-lg bg-gold px-3 py-1.5 text-xs font-medium text-on-gold hover:bg-gold-hover disabled:opacity-60">Attach to Existing Patient ({duplicate.fullName})</button>
                         {duplicate.canStartNew && duplicate.activeJourneyId && <button type="button" onClick={() => void attachExisting(true)} className={secondaryClass}>Start New Claim</button>}
                       </div>
                     </>
                   ) : chosenImage && duplicate.activeJourneyId ? (
-                    <button type="button" onClick={() => void attachExisting(false)} className="mt-2 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-60">Attach to Existing Patient ({duplicate.fullName})</button>
+                    <button type="button" onClick={() => void attachExisting(false)} className="mt-2 rounded-lg bg-gold px-3 py-1.5 text-xs font-medium text-on-gold hover:bg-gold-hover disabled:opacity-60">Attach to Existing Patient ({duplicate.fullName})</button>
                   ) : (
                     <p className="mt-1">{duplicate.activeJourneyId ? "Upload their document here to attach it to them, or open their journey from Overview." : "Their earlier claim is finished. Start a new one from the Claims page."}</p>
                   )}
                 </div>
               )}
               <div className="grid grid-cols-12 gap-3">
-                <label className="col-span-5 block text-xs font-medium text-slate-700"><span className="mb-1 block">Date of Birth</span><input type="date" value={patient.dateOfBirth} onChange={(event) => { const value = event.target.value; setPatient((p) => ({ ...p, dateOfBirth: value, age: calculateAge(value) })); }} className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 transition focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/15" /></label>
-                <label className="col-span-3 block text-xs font-medium text-slate-700"><span className="mb-1 block">Age</span><span className="relative block"><input type="number" min="0" max="130" value={patient.age} onChange={(event) => setPatient((p) => ({ ...p, age: event.target.value }))} className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 pr-10 text-sm text-slate-900 transition focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/15" /><span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">yrs</span></span></label>
-                <label className="col-span-4 block text-xs font-medium text-slate-700"><span className="mb-1 block">Gender</span><select value={patient.gender} onChange={(event) => setPatient((p) => ({ ...p, gender: event.target.value as PatientData["gender"] }))} className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 transition focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/15"><option value="">Select gender</option><option value="MALE">Male</option><option value="FEMALE">Female</option><option value="OTHER">Other</option></select></label>
+                <label className="col-span-5 block text-xs font-medium text-muted"><span className="mb-1 block">Date of Birth</span><input type="date" value={patient.dateOfBirth} onChange={(event) => { const value = event.target.value; setPatient((p) => ({ ...p, dateOfBirth: value, age: calculateAge(value) })); }} className="w-full rounded-lg border border-line bg-surface-2 px-3.5 py-2 text-sm text-ink transition focus:border-gold/70 focus:outline-none focus:ring-2 focus:ring-gold/25" /></label>
+                <label className="col-span-3 block text-xs font-medium text-muted"><span className="mb-1 block">Age</span><span className="relative block"><input type="number" min="0" max="130" value={patient.age} onChange={(event) => setPatient((p) => ({ ...p, age: event.target.value }))} className="w-full rounded-lg border border-line bg-surface-2 px-3.5 py-2 pr-10 text-sm text-ink transition focus:border-gold/70 focus:outline-none focus:ring-2 focus:ring-gold/25" /><span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-dim">yrs</span></span></label>
+                <label className="col-span-4 block text-xs font-medium text-muted"><span className="mb-1 block">Gender</span><select value={patient.gender} onChange={(event) => setPatient((p) => ({ ...p, gender: event.target.value as PatientData["gender"] }))} className="w-full rounded-lg border border-line bg-surface-2 px-3.5 py-2 text-sm text-ink transition focus:border-gold/70 focus:outline-none focus:ring-2 focus:ring-gold/25"><option value="">Select gender</option><option value="MALE">Male</option><option value="FEMALE">Female</option><option value="OTHER">Other</option></select></label>
               </div>
-              <label className="block text-xs font-medium text-slate-700"><span className="mb-1 block">Residential Address</span><textarea rows={2} value={patient.address} onChange={(event) => setPatient((p) => ({ ...p, address: event.target.value }))} className="w-full resize-none rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 transition focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/15" /></label>
-              <label className="block text-xs font-medium text-slate-700"><span className="mb-1 flex items-center justify-between"><span>Patient Email</span><span className="font-normal text-slate-400">Optional · used for documents and notices</span></span><input type="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="patient@example.com" className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 transition focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/15" /></label>
+              <label className="block text-xs font-medium text-muted"><span className="mb-1 block">Residential Address</span><textarea rows={2} value={patient.address} onChange={(event) => setPatient((p) => ({ ...p, address: event.target.value }))} className="w-full resize-none rounded-lg border border-line bg-surface-2 px-3.5 py-2 text-sm text-ink transition focus:border-gold/70 focus:outline-none focus:ring-2 focus:ring-gold/25" /></label>
+              <label className="block text-xs font-medium text-muted"><span className="mb-1 flex items-center justify-between"><span>Patient Email</span><span className="font-normal text-muted-dim">Optional · used for documents and notices</span></span><input type="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="patient@example.com" className="w-full rounded-lg border border-line bg-surface-2 px-3.5 py-2 text-sm text-ink transition focus:border-gold/70 focus:outline-none focus:ring-2 focus:ring-gold/25" /></label>
               {fromEmail && (
-                <fieldset className="rounded-xl border border-slate-200 p-3">
-                  <legend className="px-1 text-xs font-semibold text-slate-800">Policy details (saved to stage 1)</legend>
+                <fieldset className="rounded-xl border border-line p-3">
+                  <legend className="px-1 text-xs font-semibold text-ink">Policy details (saved to stage 1)</legend>
                   <div className="grid gap-3 sm:grid-cols-2">
                     {policyInputs.map(({ key, label }) => (
-                      <label key={key} className="block text-xs font-medium text-slate-700"><span className="mb-1 block">{label}</span><input maxLength={200} value={policy[key]} onChange={(event) => setPolicy((previous) => ({ ...previous, [key]: event.target.value }))} placeholder="Not read from the documents" className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 transition focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/15" /></label>
+                      <label key={key} className="block text-xs font-medium text-muted"><span className="mb-1 block">{label}</span><input maxLength={200} value={policy[key]} onChange={(event) => setPolicy((previous) => ({ ...previous, [key]: event.target.value }))} placeholder="Not read from the documents" className="w-full rounded-lg border border-line bg-surface-2 px-3.5 py-2 text-sm text-ink transition focus:border-gold/70 focus:outline-none focus:ring-2 focus:ring-gold/25" /></label>
                     ))}
                   </div>
                 </fieldset>
@@ -736,47 +736,47 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
           </fieldset>
           {asking ? (
           <div role="group" aria-label="Document request to the hospital" className="border-t border-amber-200 bg-amber-50 px-6 py-3.5">
-            <p className="text-sm font-semibold text-slate-900">Ask the hospital for its documents?</p>
-            <p className="mt-0.5 text-xs text-slate-600">Stage 2 follows stage 1, so the email goes by itself once Stage 1 (Patient Documentation) is verified. It asks for the diagnosis reports, clinical notes and itemized bill still missing, and shows the patient's name with only the last four digits of the ID number.</p>
+            <p className="text-sm font-semibold text-ink">Ask the hospital for its documents?</p>
+            <p className="mt-0.5 text-xs text-muted">Stage 2 follows stage 1, so the email goes by itself once Stage 1 (Patient Documentation) is verified. It asks for the diagnosis reports, clinical notes and itemized bill still missing, and shows the patient's name with only the last four digits of the ID number.</p>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
               {asking.hospitals.length > 1 ? (
-                <select aria-label="Hospital to write to" value={asking.chosen} onChange={(event) => setAsking({ ...asking, chosen: event.target.value })} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs">
+                <select aria-label="Hospital to write to" value={asking.chosen} onChange={(event) => setAsking({ ...asking, chosen: event.target.value })} className="rounded-lg border border-line bg-surface px-3 py-1.5 text-xs">
                   {asking.hospitals.map((contact) => <option key={contact.email} value={contact.email}>{contact.name} · {contact.email}</option>)}
                 </select>
-              ) : <p className="text-xs font-medium text-slate-800">To: {asking.hospitals[0].name} · {asking.chosen}</p>}
+              ) : <p className="text-xs font-medium text-ink">To: {asking.hospitals[0].name} · {asking.chosen}</p>}
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => setAsking(null)} className={secondaryClass}>Back</button>
                 <button type="button" onClick={() => void save("")} className={secondaryClass}>Register Without Sending</button>
-                <button type="button" onClick={() => void save(asking.chosen)} className="rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800">Register &amp; Request After Stage 1</button>
+                <button type="button" onClick={() => void save(asking.chosen)} className="rounded-lg bg-gold px-4 py-2 text-xs font-semibold text-on-gold hover:bg-gold-hover">Register &amp; Request After Stage 1</button>
               </div>
             </div>
           </div>
           ) : (
-          <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-6 py-3.5">
-            <p className="text-xs text-slate-500">ID Verification: <span className="font-medium text-slate-700">{source === "EMAIL" ? (idWasRead ? "Email Attachment Verified (OCR)" : idDigits ? "ID Number Entered Manually" : "Email Attachment Attached") : idWasRead ? "Aadhaar Verified (OCR)" : "Manual Entry Mode"}</span></p>
+          <div className="flex items-center justify-between border-t border-line bg-surface-2/70 px-6 py-3.5">
+            <p className="text-xs text-muted">ID Verification: <span className="font-medium text-muted">{source === "EMAIL" ? (idWasRead ? "Email Attachment Verified (OCR)" : idDigits ? "ID Number Entered Manually" : "Email Attachment Attached") : idWasRead ? "Aadhaar Verified (OCR)" : "Manual Entry Mode"}</span></p>
             <div className="flex items-center gap-3">
-              <button type="button" disabled={submitting} onClick={onClose} className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">Cancel</button>
-              <button type="submit" disabled={submitting || Boolean(duplicate)} className="flex items-center gap-2 rounded-lg bg-teal-700 px-5 py-2 text-sm font-medium text-white shadow-sm hover:bg-teal-800 disabled:opacity-60">{finished ? "Close" : submitting ? "Saving…" : "Register Patient"} <span aria-hidden="true">✓</span></button>
+              <button type="button" disabled={submitting} onClick={onClose} className="rounded-lg border border-line bg-surface-2 px-4 py-2 text-sm font-medium text-muted hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-40">Cancel</button>
+              <button type="submit" disabled={submitting || Boolean(duplicate)} className="flex items-center gap-2 rounded-lg bg-gold px-5 py-2 text-sm font-medium text-on-gold shadow-sm hover:bg-gold-hover disabled:opacity-60">{finished ? "Close" : submitting ? "Saving…" : "Register Patient"} <span aria-hidden="true">✓</span></button>
             </div>
           </div>
           )}
         </form>
       </section>
       {isPreviewOpen && imagePreviewUrl && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/85 p-4" onMouseDown={(event) => event.target === event.currentTarget && setIsPreviewOpen(false)}>
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-backdrop/85 p-4" onMouseDown={(event) => event.target === event.currentTarget && setIsPreviewOpen(false)}>
           <div className="relative grid max-h-full max-w-full gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
-            <button type="button" aria-label="Close image preview" onClick={() => setIsPreviewOpen(false)} className="absolute -right-2 -top-2 z-10 rounded-full bg-white p-2 text-slate-700 shadow"><X size={18} /></button>
+            <button type="button" aria-label="Close image preview" onClick={() => setIsPreviewOpen(false)} className="absolute -right-2 -top-2 z-10 rounded-full bg-surface p-2 text-muted shadow"><X size={18} /></button>
             {needsFrame(previewType)
-              ? <iframe src={imagePreviewUrl} title="Full document preview" className="h-[85vh] w-[70vw] rounded-lg bg-white" />
-              : <img src={imagePreviewUrl} alt="Full-size Aadhaar card preview" className="max-h-[85vh] max-w-[90vw] rounded-lg bg-white object-contain" />}
-            <section className="max-h-[85vh] overflow-y-auto rounded-xl bg-white p-4 text-slate-800">
+              ? <iframe src={imagePreviewUrl} title="Full document preview" className="h-[85vh] w-[70vw] rounded-lg bg-surface" />
+              : <img src={imagePreviewUrl} alt="Full-size Aadhaar card preview" className="max-h-[85vh] max-w-[90vw] rounded-lg bg-surface object-contain" />}
+            <section className="max-h-[85vh] overflow-y-auto rounded-xl bg-surface p-4 text-ink">
               <h3 className="font-semibold">Extracted details</h3>
               <dl className="mt-3 space-y-3 text-sm">
-                <div><dt className="text-xs text-slate-500">Full Name</dt><dd className="font-medium">{patient.fullName || "Not detected"}</dd></div>
-                <div><dt className="text-xs text-slate-500">Date of Birth / Age</dt><dd className="font-medium">{patient.dateOfBirth || "Not detected"}{patient.age ? ` · ${patient.age} years` : ""}</dd></div>
-                <div><dt className="text-xs text-slate-500">Gender</dt><dd className="font-medium">{patient.gender || "Not detected"}</dd></div>
-                <div><dt className="text-xs text-slate-500">Address</dt><dd className="whitespace-pre-wrap font-medium">{patient.address || "Not detected"}</dd></div>
-                <div><dt className="text-xs text-slate-500">Patient ID / UHID (Aadhaar Number)</dt><dd className="font-medium">{patient.uhid || "Not detected"}</dd></div>
+                <div><dt className="text-xs text-muted">Full Name</dt><dd className="font-medium">{patient.fullName || "Not detected"}</dd></div>
+                <div><dt className="text-xs text-muted">Date of Birth / Age</dt><dd className="font-medium">{patient.dateOfBirth || "Not detected"}{patient.age ? ` · ${patient.age} years` : ""}</dd></div>
+                <div><dt className="text-xs text-muted">Gender</dt><dd className="font-medium">{patient.gender || "Not detected"}</dd></div>
+                <div><dt className="text-xs text-muted">Address</dt><dd className="whitespace-pre-wrap font-medium">{patient.address || "Not detected"}</dd></div>
+                <div><dt className="text-xs text-muted">Patient ID / UHID (Aadhaar Number)</dt><dd className="font-medium">{patient.uhid || "Not detected"}</dd></div>
               </dl>
             </section>
           </div>

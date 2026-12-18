@@ -1403,3 +1403,178 @@ Run the relevant role, mailbox, and UI tests plus build checks to verify everyth
    - New rows have an amber dot, a tinted row and a bold sender and subject, until the tab is reloaded.
 
 Checks: backend `npm run build` and frontend `tsc --noEmit` pass. The mailbox UI test passes with new checks for the sidebar badge on Overview, the tab counts, the highlighted rows and the Clinical queue (49). The workflow end-to-end test passes with new checks for role filtering and per-tab counts (62).
+
+### 49. Pulse by IVYHUTS Dark Plum and Gold Palette — December 18, 2026
+
+````text
+Apply our unified "Pulse by IVYHUTS" dark plum & gold color palette across this entire frontend project so it matches our other apps (Pulse Grow, Pulse Track, Pulse Save) and pulse.ivyhuts.com.
+
+### Exact Color Palette
+- Background (page base): #24112E
+- Background glow (subtle radial accent, optional on main layout/hero): #4E2668
+- Card / Surface / Modal / Sidebar background: #331942
+- Borders / Dividers / Input outlines: #8A6E35 (subtle warm gold; use low opacity like rgba(138, 110, 53, 0.35) where a softer line looks better)
+- Primary accent (primary buttons, active nav, key icons, links): #E5B84B
+- Primary hover: #C99D36
+- Text/icon on primary gold buttons: #1F1028
+- Primary text (headings, main copy): #FFFFFF
+- Secondary / muted text (labels, placeholders, captions): #C7B8D1
+- Decorative line / subtle accent (optional): #785D32
+
+### Instructions
+1. Centralize these colors as CSS `:root` variables (and update `tailwind.config.*` / theme tokens if this project uses Tailwind, MUI, Chakra, or CSS modules).
+2. Replace existing hardcoded background, card, border, button, icon, and text colors across all pages and components to use this palette.
+3. Preserve semantic status colors (success green, warning amber, error red) so badges/alerts remain clear, adjusting only their background/text contrast slightly if needed for dark mode readability.
+4. Ensure strong readability and contrast everywhere (especially inputs, dropdowns, tables, modals, and disabled states).
+5. DO NOT change any layout, routing, API calls, environment variables, or business logic.
+6. After making changes, run the build/typecheck (`npm run build` or equivalent) to confirm there are zero errors.
+7. DO NOT run `git commit` or `git push`. Leave all changes local so I can review and test them first.
+````
+
+**Implemented:**
+- **Tokens:** the palette is CSS variables in `src/index.css` (`--pt-bg`, `--pt-surface`, `--pt-line`, `--pt-gold`, `--pt-on-gold`, `--pt-text`, `--pt-muted` and so on, as RGB channels). `tailwind.config.js` names them `base`, `surface` (plus raised shades `surface-2` to `surface-4`), `line` / `line-soft`, `gold` / `gold-hover`, `on-gold`, `ink`, `muted` / `muted-dim`, `backdrop`, `glow` and `deco`.
+- **Classes:** 810 hard-coded `slate`/`teal`/`white` colour classes in 25 files were renamed to those tokens, keeping every variant and layout class. Text on gold buttons, the active nav item, the logo and gold hover states uses the dark on-gold colour.
+- **Status colours:** green, amber, red/rose, sky, indigo and violet keep their names. In the Tailwind config their light tints became translucent and their dark text light, so badges and alerts read on plum.
+- **Base styles:** `color-scheme: dark`, the page base with a soft radial glow, dark native inputs, selects, options and file buttons, muted placeholders, gold checkboxes and selection, and `theme-color` `#24112E`.
+- **Readability fix:** the Mailbox count on the active (gold) sidebar link inverts so that it stays visible.
+- **Unchanged:** layout, routing, API calls, environment variables and business logic.
+
+Checks: frontend `tsc --noEmit` and `npm run build` pass. The mailbox and stage UI tests pass, and their screenshots were checked for contrast.
+
+### 50. Refined, Less Gold Plum Theme — December 18, 2026
+
+````text
+The current dark plum & gold theme in Pulse Track looks too warm, heavy, and muddy because there are too many strong gold/brown borders and thick warm tints everywhere. Keep the exact same "Pulse by IVYHUTS" brand identity (deep plum + gold), but refine it into a crisp, balanced, modern SaaS dashboard look (like Linear / Vercel dark mode).
+
+Apply these exact CSS/theme adjustments:
+1. Backgrounds & Surfaces (deeper, cleaner, less muddy):
+   - Main Page Background: `#140D1A`
+   - Sidebar & Top Header: `#1A1122`
+   - Cards / Panels / Email Queue Rows: `#20162B`
+   - Inputs / Dropdowns / Secondary Buttons / Hover: `#291C36`
+
+2. Borders & Dividers (remove heavy gold borders):
+   - Default borders on cards, inputs, sidebar, and dividers: `1px solid rgba(255, 255, 255, 0.08)`
+   - Subtle gold glow border ONLY on hover for interactive cards: `rgba(229, 184, 75, 0.35)`
+
+3. Use Gold (`#E5B84B`) sparingly so it looks sharp, not loud:
+   - Keep `#E5B84B` ONLY on: the primary CTA button ("+ Register New Patient"), the active sidebar nav item highlight/icon, the Mailbox unread dot, and key metric icons.
+   - Change secondary buttons ("Check Mail", "Choose patient", "Assign", "Dismiss", "Refresh Journeys") to neutral dark-plum (`#291C36` bg, `rgba(255, 255, 255, 0.14)` border, `#F8F7FA` text).
+
+4. Text Hierarchy (sharper readability):
+   - Headings & big numbers: `#F8F7FA`
+   - Labels & body text: `#A89BB5`
+   - Muted timestamps / tenant ID / placeholders: `#766985`
+
+5. Keep all layout, routing, API calls, and logic untouched. Run the build/typecheck to verify zero errors, and DO NOT run `git commit` or `git push`.
+````
+
+**Implemented:**
+- **Surfaces:** page `#140D1A`, sidebar and top header `#1A1122` (new `chrome` token), cards, panels and queue rows `#20162B`, inputs, dropdowns, secondary buttons and hover `#291C36`. The background glow is much fainter.
+- **Borders:** hairlines are `rgba(255,255,255,0.08)` on cards, inputs, sidebar, header and dividers, `0.14` on secondary buttons, and `0.28` for focus. The gold edge `rgba(229,184,75,0.35)` appears only on hover of interactive cards (journey cards and email queue rows).
+- **Gold, used sparingly:**
+  - **Kept gold:** filled primary buttons (such as "Register New Patient"), the active nav item (a raised row with a gold bar and icon), the Mailbox unread badge, dot and tab counts, the dashboard metric icons, and checkboxes.
+  - **Now neutral:** Check Mail, selects, Assign, Dismiss, Refresh Journeys, Preview / Open Claim / Go to task links, chips, tabs and selected states use `#291C36`, the `0.14` border and `#F8F7FA` text.
+  - **Now semantic:** done stages in the journey path use the success green tint, and the "Your action" chip uses the attention amber tint.
+- **Text:** headings and numbers `#F8F7FA`, labels and body `#A89BB5`, timestamps, tenant ID and placeholders `#766985`.
+- **Status tints:** status colours are fainter (tint 0.10, borders 0.20–0.38), so the page no longer looks warm.
+- **How:** the component classes were renamed again from their original (pre-theme) classes, using each class string's role (primary button, input, secondary button). Layout, routing, API calls and logic are unchanged.
+
+Checks: frontend `tsc --noEmit` and `npm run build` pass with zero errors. The mailbox (49) and stage (27) UI checks pass, and their screenshots were checked for contrast.
+
+### 51. Claims Overview UI Polish — December 18, 2026
+
+````text
+Polish the UI styling of the Claims Overview page (and shared sidebar/header layout) in Pulse Track using the exact same dark purple + yellow-gold color palette—do NOT change the brand colors or break any existing functionality/logic.
+
+Apply these visual refinements:
+
+1. Surface Hierarchy & Borders:
+   - Deepen the main canvas background slightly (near-black plum) while keeping the sidebar subtly distinct with a crisp ultra-thin right border (`1px solid rgba(255,255,255,0.07)`).
+   - Give cards a slightly elevated dark purple surface with subtle `1px solid rgba(255,255,255,0.08)` borders and gentle hover border highlight.
+   - Keep header/section divider borders ultra-thin and low opacity.
+
+2. Active Sidebar Item:
+   - Add a sharp `3px` yellow-gold vertical indicator bar on the left edge of the active navigation item ("Overview") along with a soft translucent purple-gold gradient pill background.
+
+3. Top KPI Cards ("Patient journeys", "In progress", "Completed"):
+   - Make the numeric counters bolder and larger with `tabular-nums`.
+   - Wrap each right-side yellow icon inside a soft rounded square badge (`bg-yellow/10` + subtle yellow border).
+   - Add a muted small sub-label below each number ("0 active journeys", "0 pending review", "0 completed claims" — driven dynamically by the same counts).
+
+4. Primary CTA & Section Actions:
+   - Give the top-right "+ Register New Patient" yellow button a crisp solid gold fill with a subtle soft glow/shadow on hover.
+   - Keep "Refresh Journeys" and "Check Mail" as clean secondary outlined buttons with matching subtle borders and icons.
+
+5. Email Review Queue Cards ("emails waiting for review"):
+   - Add a thin `3px` yellow-gold left accent border on each email card that needs review, with a very subtle warm yellow-tinted translucent surface.
+   - Style attachment chips (PDF / image pills) with small crisp document/image icons, clean borders, and subtle hover highlight.
+   - Add a small pulsing yellow indicator dot right before "Reading the documents...".
+   - Differentiate action buttons inside each email card:
+     - "Register New Patient": subtle gold-tinted primary/outlined style so it stands out cleanly.
+     - "Choose patient" & "Stage 1" dropdowns: clean neutral dark bordered selects.
+     - "Assign": secondary crisp button.
+     - "Dismiss": minimal ghost/muted button with subtle borderless hover (light red/muted tint).
+
+Do NOT alter any backend routes, API calls, state logic, or color palette hex theme. Do NOT run `git commit` or `git push`. Leave changes local so I can preview first.
+````
+
+**Implemented:** visual changes only; no API, state or logic changes, and the hex palette is unchanged.
+- **Surfaces:** the page background is a little darker (`#100A15`). The sidebar's right border and the header's bottom border use a new `line-faint` token (white at 0.07). The KPI cards' borders brighten on hover.
+- **Sidebar:** the active item has a 3px gold bar on its left edge over a soft gold-to-plum gradient background.
+- **KPI cards:** each number is larger and bold, with `tabular-nums`. Each icon sits in a rounded gold-tinted square. A muted sub-label under each number is built from the same counts ("N active journeys", "N pending review", "N completed claims", singular when the count is 1).
+- **Buttons:**
+  - "Register New Patient" is solid gold and gets a soft gold glow on hover.
+  - "Refresh Journeys" now uses the same outlined secondary style as "Check Mail".
+- **Emails waiting for review:**
+  - Each card has a 3px gold left border and a faint gold tint.
+  - Each attachment chip shows a document or image icon, has a border and highlights on hover.
+  - A pulsing gold dot appears before "Reading the documents…".
+  - "Register New Patient" uses a new gold-outlined `accentClass`. The patient and stage selects stay neutral, "Assign" is a secondary button, and "Dismiss" uses a new borderless `ghostClass` that turns faintly red on hover.
+
+Checks: frontend `tsc --noEmit` and `npm run build` pass, and all 49 mailbox UI checks pass.
+
+### 52. Royal Purple and Bright Gold Palette — December 18, 2026
+
+````text
+Yeh raha **generalized prompt** jo aap **Pulse Track** aur **Pulse Save (`p2p_workflow`)** dono me **Claude Code** ko directly paste kar sakte ho:
+
+```text
+Update the UI color palette of this app to closely match the rich royal purple + warm gold SaaS brand theme—do NOT change any backend routes, API calls, RBAC permissions, or workflow logic.
+
+Apply these specific visual updates globally across the app (login, sidebar, dashboard, cards, tables, modals):
+
+1. Main Background & Ambient Glow:
+   - Shift the main page canvas from near-black to a richer deep royal plum / dark purple (e.g., `#160b24` to `#1c0e2e` range) so it feels vibrant rather than flat black.
+   - Add a subtle, soft violet radial glow (`radial-gradient`) behind the top-right / hero area to give the canvas depth.
+
+2. Sidebar & Divider Boundaries:
+   - Keep the left sidebar a slightly distinct dark plum tone with a crisp vertical divider line (`border-r border-white/12`) separating it from the main workspace.
+   - Keep horizontal section/header dividers crisp (`border-b border-white/10`).
+
+3. Cards & Surface Contrast:
+   - Give cards, panels, and nested containers an elevated translucent/dark purple surface with thin `1px solid rgba(255, 255, 255, 0.08)` borders and gentle hover highlights.
+   - Keep nested inner boxes visually distinct with a slightly darker shade or subtle dashed/thin border.
+
+4. Bright Warm Gold Accents:
+   - Upgrade active primary buttons, active nav indicators, focus rings, key status badges, and active step pills from muted/olive gold to a brighter, warm high-contrast yellow-gold (e.g., `#f5c542` / `#eab308` with dark readable text on solid gold buttons).
+   - Keep disabled buttons clearly muted, while active/clickable states pop sharply against the purple surfaces.
+
+5. Typography:
+   - Keep headings crisp white and secondary/muted copy in clean grey-lavender with strong contrast.
+
+Do NOT alter any layout structure, API calls, or component behavior. Do NOT run `git commit` or `git push`. Leave changes local so I can preview first.
+```
+````
+
+**Implemented** (Pulse Track only; Pulse Save is a separate repository): colour changes only, with no layout, API, permission or logic changes. Nearly all of it is in the theme variables in `index.css` and the tokens in `tailwind.config.js`.
+- **Background:** the page is a deep royal plum, `#1A0D2B`. A violet glow (`#7C3AC7`) sits behind the top right of the page, with a fainter one at the bottom left.
+- **Sidebar and header:** both are a slightly darker plum (`#150A22`). The sidebar has a `white/12` right edge (the new `line-edge` token) and the header a `white/10` bottom divider (`line-faint`).
+- **Cards and panels:** purple surfaces (`#26153A`, then `#301C48`, `#3A2456`, `#462E64` for inputs, hover and tracks), still with 0.08 white borders.
+- **Gold:** brighter and warmer, `#F5C542` with `#EAB308` on hover, and dark `#1C0E2E` text on solid gold.
+  - Input focus rings and the focus outlines on the journey steps and registration options are now gold.
+  - A disabled gold button turns muted plum with dim text, so only buttons that can be clicked show gold.
+- **Text:** headings are white. Body text is grey-lavender `#BEB2D0`, and the dimmest text `#9182A6`.
+- **Other:** the browser `theme-color` is updated.
+
+Checks: frontend `tsc --noEmit` and `npm run build` pass, and all 49 mailbox UI checks pass.

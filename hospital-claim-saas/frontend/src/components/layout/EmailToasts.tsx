@@ -17,12 +17,12 @@ function Card({ toast, onClose }: { toast: Toast; onClose: (id: number) => void 
     return () => window.clearTimeout(timer);
   }, [onClose, toast.id]);
   return (
-    <li role="status" className="pointer-events-auto flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-white p-3 shadow-lg">
+    <li role="status" className="pointer-events-auto flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-surface p-3 shadow-lg">
       <MailCheck size={18} className="mt-0.5 shrink-0 text-emerald-700" />
-      <p className="min-w-0 flex-1 break-words text-xs text-slate-800">
+      <p className="min-w-0 flex-1 break-words text-xs text-ink">
         <span className="font-semibold">Email sent to {recipients[toast.recipient]}</span> ({toast.to}) for {toast.purpose}
       </p>
-      <button type="button" aria-label="Dismiss email confirmation" onClick={() => onClose(toast.id)} className="-mr-1 -mt-1 shrink-0 rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><X size={14} /></button>
+      <button type="button" aria-label="Dismiss email confirmation" onClick={() => onClose(toast.id)} className="-mr-1 -mt-1 shrink-0 rounded-full p-1 text-muted-dim hover:bg-surface-3 hover:text-muted"><X size={14} /></button>
     </li>
   );
 }

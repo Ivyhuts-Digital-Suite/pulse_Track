@@ -12,32 +12,32 @@ const claimLifecycle = [
 
 export function QuickReferenceGuide() {
   return (
-    <aside className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+    <aside className="rounded-2xl border border-line bg-surface p-6 shadow-sm">
       <div>
-        <h2 className="text-lg font-semibold text-slate-900">Quick Reference Guide</h2>
-        <p className="mt-1 text-sm text-slate-500">Roles and handoffs across the hospital claim lifecycle.</p>
+        <h2 className="text-lg font-semibold text-ink">Quick Reference Guide</h2>
+        <p className="mt-1 text-sm text-muted">Roles and handoffs across the hospital claim lifecycle.</p>
       </div>
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
         {roleResponsibilities.map(({ role, description }) => (
-          <section key={role} className="rounded-xl bg-slate-50 p-3">
-            <h3 className="text-sm font-semibold text-slate-800">{role}</h3>
-            <p className="mt-1 text-xs leading-5 text-slate-600">{description}</p>
+          <section key={role} className="rounded-xl bg-surface-2 p-3">
+            <h3 className="text-sm font-semibold text-ink">{role}</h3>
+            <p className="mt-1 text-xs leading-5 text-muted">{description}</p>
           </section>
         ))}
       </div>
-      <h3 className="mb-3 mt-6 text-sm font-semibold text-slate-900">Six-stage claim journey</h3>
+      <h3 className="mb-3 mt-6 text-sm font-semibold text-ink">Six-stage claim journey</h3>
       <ol className="space-y-3">
         {claimLifecycle.map(({ stage, detail }) => (
           <li key={stage} className="flex gap-3">
-            <span className="mt-0.5 h-fit shrink-0 rounded-full bg-teal-50 px-2 py-1 text-[10px] font-semibold text-teal-800">{stage.slice(0, 2)}</span>
+            <span className="mt-0.5 h-fit shrink-0 rounded-full bg-surface-3 px-2 py-1 text-[10px] font-semibold text-ink">{stage.slice(0, 2)}</span>
             <div>
-              <p className="text-xs font-semibold text-slate-800">{stage.slice(5)}</p>
-              <p className="mt-0.5 text-xs leading-5 text-slate-600">{detail}</p>
+              <p className="text-xs font-semibold text-ink">{stage.slice(5)}</p>
+              <p className="mt-0.5 text-xs leading-5 text-muted">{detail}</p>
             </div>
           </li>
         ))}
       </ol>
-      <p className="mt-5 rounded-lg border border-indigo-100 bg-indigo-50/60 p-3 text-xs leading-5 text-indigo-900">
+      <p className="mt-5 rounded-lg border border-indigo-100 bg-indigo-50 p-3 text-xs leading-5 text-indigo-900">
         Admin oversees all stages, activates staff accounts and manages tenant configuration.
       </p>
     </aside>

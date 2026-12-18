@@ -92,7 +92,7 @@ function Page({ item, onFailure, controls }: { item: PreviewItem; onFailure?: (f
         {view && !frame && (
           <>
             <button type="button" aria-label="Zoom out" disabled={step === 0} onClick={() => setStep(step - 1)} className={pillClass}><ZoomOut size={14} /></button>
-            <span className="w-10 text-center text-xs tabular-nums text-slate-600">{Math.round(zoom * 100)}%</span>
+            <span className="w-10 text-center text-xs tabular-nums text-muted">{Math.round(zoom * 100)}%</span>
             <button type="button" aria-label="Zoom in" disabled={step === zoomSteps.length - 1} onClick={() => setStep(step + 1)} className={pillClass}><ZoomIn size={14} /></button>
           </>
         )}
@@ -101,11 +101,11 @@ function Page({ item, onFailure, controls }: { item: PreviewItem; onFailure?: (f
       </>
     ),
     body: blocked || error ? (
-      <p role="alert" className="flex h-full items-center justify-center px-6 text-center text-sm text-slate-600">{blocked || error}</p>
+      <p role="alert" className="flex h-full items-center justify-center px-6 text-center text-sm text-muted">{blocked || error}</p>
     ) : !view ? (
-      <p className="flex h-full items-center justify-center text-sm text-slate-500">Loading preview…</p>
+      <p className="flex h-full items-center justify-center text-sm text-muted">Loading preview…</p>
     ) : frame ? (
-      <iframe src={view.url} title={name} className="h-full w-full rounded-lg bg-white" />
+      <iframe src={view.url} title={name} className="h-full w-full rounded-lg bg-surface" />
     ) : step === 0 ? (
       <img src={view.url} alt={name} className="h-full w-full object-contain" />
     ) : (
@@ -142,24 +142,24 @@ export function DocumentPreview({ items, startKey, onClose, onFailure }: {
   if (!item) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 p-4" onMouseDown={(event) => { event.stopPropagation(); if (event.target === event.currentTarget) onClose(); }}>
-      <section role="dialog" aria-modal="true" aria-label={`Preview of ${item.name}`} className="flex h-full max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-backdrop/80 p-4" onMouseDown={(event) => { event.stopPropagation(); if (event.target === event.currentTarget) onClose(); }}>
+      <section role="dialog" aria-modal="true" aria-label={`Preview of ${item.name}`} className="flex h-full max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-surface shadow-2xl">
         <Page key={item.key} item={item} onFailure={onFailure} controls={({ tools, body }) => (
           <>
-            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
               <div className="min-w-0">
-                <h2 className="break-all text-sm font-semibold text-slate-900">{item.name}</h2>
-                <p className="text-[11px] text-slate-500">{item.label} · <span className="font-semibold text-slate-700">{index + 1} of {items.length}</span></p>
+                <h2 className="break-all text-sm font-semibold text-ink">{item.name}</h2>
+                <p className="text-[11px] text-muted">{item.label} · <span className="font-semibold text-muted">{index + 1} of {items.length}</span></p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {tools}
-                <button type="button" aria-label="Close document preview" autoFocus onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600"><X size={18} /></button>
+                <button type="button" aria-label="Close document preview" autoFocus onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-full text-muted-dim hover:bg-surface-3 hover:text-muted"><X size={18} /></button>
               </div>
             </header>
-            <div className="min-h-0 flex-1 overflow-auto bg-slate-100 p-3">{body}</div>
+            <div className="min-h-0 flex-1 overflow-auto bg-surface-3 p-3">{body}</div>
           </>
         )} />
-        <footer className="flex items-center justify-between gap-2 border-t border-slate-100 px-4 py-2.5">
+        <footer className="flex items-center justify-between gap-2 border-t border-line px-4 py-2.5">
           <button type="button" disabled={index === 0} onClick={() => go(-1)} className={secondaryClass}><ArrowLeft size={14} /> Previous</button>
           <button type="button" disabled={index === items.length - 1} onClick={() => go(1)} className={secondaryClass}>Next <ArrowRight size={14} /></button>
         </footer>
