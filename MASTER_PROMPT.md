@@ -1676,3 +1676,201 @@ Please investigate and fix:
   - A simulated timeout logs, for example, `Google Drive save failed: TimeoutError: The operation was aborted due to timeout · code 23 · while uploading the file · after 62 ms (limit 60000 ms per request) · file 2344 KB`.
   - Read-only folder lookups against the real Drive answered in 0.6–1.7 s.
   - Backend typecheck passes.
+
+### 56. API Survives DNS and Network Drop-outs — December 19, 2026
+
+````text
+
+
+PS C:\Users\preet\OneDrive\Desktop\P_Pulse_Track> npm run dev
+
+> dev
+> npm run dev --prefix hospital-claim-saas
+
+
+> hospital-claim-saas@1.0.0 dev
+> concurrently -n "API,WEB" -c "cyan,magenta" "npm run dev --prefix backend" "npm run dev --prefix frontend"
+
+[API] 
+[API] > hospital-claim-saas-backend@1.0.0 dev
+[API] > tsx watch src/server.ts
+[API] 
+[WEB] 
+[WEB] > hospital-claim-saas-frontend@1.0.0 dev
+[WEB] > vite
+[WEB] 
+[WEB] 
+[WEB]   VITE v6.4.6  ready in 386 ms
+[WEB] 
+[WEB]   ➜  Local:   http://localhost:5173/
+[WEB]   ➜  Network: use --host to expose
+[API] Database not reachable (getaddrinfo ENOTFOUND [redacted]). Trying again in 2s (2 of 5).
+[API] Database not reachable (getaddrinfo ENOTFOUND [redacted]). Trying again in 4s (3 of 5).
+[API] Database not reachable (getaddrinfo ENOTFOUND [redacted]). Trying again in 8s (4 of 5).
+[API] Database not reachable (getaddrinfo ENOTFOUND [redacted]). Trying again in 16s (5 of 5).
+[API] Failed to start API Error: getaddrinfo ENOTFOUND [redacted]
+[API]     at C:\Users\preet\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\pg-pool\index.js:45:11
+[API]     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[API]     at async transaction (C:\Users\preet\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\config\db.ts:61:18)
+[API]     at async connectWithRetry (C:\Users\preet\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\server.ts:10:14)
+[API]     at async startServer (C:\Users\preet\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\server.ts:21:3) {
+[API]   errno: -3008,
+[API]   code: 'ENOTFOUND',
+[API]   syscall: 'getaddrinfo',
+[API]   hostname: '[redacted]'
+[API] }
+
+   fix this error for permanently
+
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:24 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:24 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:24 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:25 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:25 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:28 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:28 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:28 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:28 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:28 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:28 pm [vite] http proxy error: /api/claims
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:28 pm [vite] http proxy error: /api/users/active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:28 pm [vite] http proxy error: /api/patients
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:28 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:28 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:28 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:28 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:28 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:28 pm [vite] http proxy error: /api/claims
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:28 pm [vite] http proxy error: /api/users/active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:28 pm [vite] http proxy error: /api/patients
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:28 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 10:34:28 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[API] Connected to Postgres
+[API] Server running on http://localhost:5000
+[API] Gmail is checked every 30 seconds
+[API] Gmail: 1 filed, 0 waiting to be assigned, 0 failed
+[API] Automatic Gmail check failed timeout exceeded when trying to connect
+
+ *  History restored 
+
+PS C:\Users\preet\OneDrive\Desktop\P_Pulse_Track> npm run dev
+
+> dev
+> npm run dev --prefix hospital-claim-saas
+
+
+> hospital-claim-saas@1.0.0 dev
+> concurrently -n "API,WEB" -c "cyan,magenta" "npm run dev --prefix backend" "npm run dev --prefix frontend"
+
+[API] 
+[API] > hospital-claim-saas-backend@1.0.0 dev
+[API] > tsx watch src/server.ts
+[API] 
+[WEB] 
+[WEB] > hospital-claim-saas-frontend@1.0.0 dev
+[WEB] > vite
+[WEB] 
+[WEB] 
+[WEB]   VITE v6.4.6  ready in 386 ms
+[WEB] 
+[WEB]   ➜  Local:   http://localhost:5173/
+[WEB]   ➜  Network: use --host to expose
+[API] Database not reachable (getaddrinfo ENOTFOUND [redacted]). Trying again in 2s (2 of 5).
+[API] Database not reachable (getaddrinfo ENOTFOUND [redacted]). Trying again in 4s (3 of 5).
+[API] Database not reachable (getaddrinfo ENOTFOUND [redacted]). Trying again in 8s (4 of 5).
+[API] Database not reachable (getaddrinfo ENOTFOUND [redacted]). Trying again in 16s (5 of 5).
+[API] Failed to start API Error: getaddrinfo ENOTFOUND [redacted]
+[API]     at C:\Users\preet\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\pg-pool\index.js:45:11
+[API]     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[API]     at async transaction (C:\Users\preet\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\config\db.ts:61:18)
+[API]     at async connectWithRetry (C:\Users\preet\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\server.ts:10:14)
+[API]     at async startServer (C:\Users\preet\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\src\server.ts:21:3) {
+[API]   errno: -3008,
+[API]   code: 'ENOTFOUND',
+[API]   syscall: 'getaddrinfo',
+[API]   hostname: '[redacted]'
+[API] }
+
+   fix this error for permanently
+````
+
+**Implemented:** the database host name in the logs was replaced with `[redacted]`.
+- **Cause:** `getaddrinfo ENOTFOUND` is a DNS failure. The computer's DNS servers (a mobile carrier's, behind a hotspot) now and then failed to answer, although the database and the internet were reachable: public DNS answered and Neon accepted connections in about 250 ms over IPv4 and IPv6. The API gave up after 5 tries and never listened, so the screens got `ECONNREFUSED` from the Vite proxy.
+- **DNS fallback** (`config/dnsFallback.ts`, local server only):
+  - When the system's DNS cannot find a host, Node's lookup asks public DNS (1.1.1.1, 8.8.8.8) instead. This covers the database, Gmail and Drive alike.
+  - The system's answer is always tried first.
+  - Tested with the system DNS failing every lookup: Postgres (with full certificate checking), HTTPS to Google and raw TCP all connected.
+- **Startup** (`server.ts`):
+  - The API listens at once and answers 503 "The server is connecting to the database…" until the database is ready. `/api/health` still answers.
+  - It keeps retrying with a backoff that grows to at most 30 s, never giving up, then starts the Gmail polling.
+  - Tested against a database host that does not exist: health 200, API 503, retries continuing.

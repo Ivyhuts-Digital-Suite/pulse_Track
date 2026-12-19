@@ -1,33 +1,47 @@
+import { installDnsFallback } from "./config/dnsFallback";
+import http from "http";
 import app from "./app";
 import { connectToDatabase } from "./config/db";
 import { env } from "./config/env";
 import { startMailPolling } from "./modules/gmail/gmail.poller";
 
-/** Tries again after a failed connection, so that one slow or dropped attempt does not leave the API down. */
-async function connectWithRetry(attempts = 5): Promise<void> {
+// Before any connection is opened: a network whose DNS drops out now and then must not take the API down.
+installDnsFallback();
+
+let databaseReady = false;
+
+/**
+ * Keeps trying until the database answers, however long that takes: a network that is down for a while
+ * (no internet, DNS not answering, a database waking up) must not leave the API stopped for good.
+ */
+async function connectUntilReady(): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await connectToDatabase();
+      await connectToDatabase();
+      return;
     } catch (error) {
-      if (attempt >= attempts) throw error;
-      const seconds = 2 ** attempt;
-      console.warn(`Database not reachable (${(error as Error).message}). Trying again in ${seconds}s (${attempt + 1} of ${attempts}).`);
+      const seconds = Math.min(2 ** attempt, 30);
+      console.warn(`Database not reachable (${(error as Error).message}). Trying again in ${seconds}s (attempt ${attempt + 1}).`);
       await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
     }
   }
 }
 
-async function startServer(): Promise<void> {
-  await connectWithRetry();
-  app.listen(env.PORT, () => {
-    console.info(`Server running on http://localhost:${env.PORT}`);
+function startServer(): void {
+  // The API listens at once, so the screens get a clear answer instead of a refused connection while it connects.
+  const server = http.createServer((req, res) => {
+    if (databaseReady || req.url?.startsWith("/api/health")) {
+      app(req, res);
+      return;
+    }
+    res.writeHead(503, { "Content-Type": "application/json", "Retry-After": "5" });
+    res.end(JSON.stringify({ message: "The server is connecting to the database. Please try again in a moment." }));
+  });
+  server.listen(env.PORT, () => console.info(`Server running on http://localhost:${env.PORT}`));
+  void connectUntilReady().then(() => {
+    databaseReady = true;
     startMailPolling();
   });
 }
 
-if (!process.env.VERCEL) {
-  startServer().catch((error: unknown) => {
-    console.error("Failed to start API", error);
-    process.exitCode = 1;
-  });
-}
+if (!process.env.VERCEL) startServer();
