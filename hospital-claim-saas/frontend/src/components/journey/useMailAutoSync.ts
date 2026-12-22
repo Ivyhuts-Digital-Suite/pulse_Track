@@ -32,7 +32,8 @@ export function useMailAutoSync(): void {
         // The Gmail panel and Settings explain connection problems. The next check tries again.
       } finally {
         running = false;
-        if (!stopped) timer = window.setTimeout(() => void tick(), delay);
+        // Paused while the tab is hidden; becoming visible again checks at once and restarts the timer.
+        if (!stopped && document.visibilityState === "visible") timer = window.setTimeout(() => void tick(), delay);
       }
     }
 

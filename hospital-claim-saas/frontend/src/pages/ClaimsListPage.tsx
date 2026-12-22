@@ -20,6 +20,7 @@ import { errorMessage } from "../components/journey/ui";
 import type { ClaimCase } from "../types";
 import { stageNumbers, stageShortTitles, type ClaimPrefill, type JourneyDetail, type JourneySummary, type StageNumber } from "../types/journey";
 import { detectIdProof } from "../lib/idProof";
+import { closeDelay, showSuccess } from "../lib/toast";
 
 type StageFilter = "ALL" | StageNumber;
 const stageTabs: StageFilter[] = ["ALL", ...stageNumbers];
@@ -134,7 +135,8 @@ export function ClaimsListPage() {
   const [form, setForm] = useState<NewClaimForm>(emptyForm);
   const [formError, setFormError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [successToast, setSuccessToast] = useState("");
+  /** Set for a moment after the claim is created, before the form closes. */
+  const [createDone, setCreateDone] = useState(false);
   const [openJourney, setOpenJourney] = useState<{ journeyId: string; stage: StageNumber } | null>(null);
   const canCreate = Boolean(user && canCreateRoles.includes(user.role));
   const requestedStage = searchParams.get("stage");
@@ -185,12 +187,6 @@ export function ClaimsListPage() {
     void refreshPatients();
     void refreshActiveStaff();
   }, [isCompletedView]);
-
-  useEffect(() => {
-    if (!successToast) return;
-    const timer = window.setTimeout(() => setSuccessToast(""), 4000);
-    return () => window.clearTimeout(timer);
-  }, [successToast]);
 
   const filtered = useMemo(() => {
     const query = filter.trim().toLowerCase();
@@ -311,9 +307,13 @@ export function ClaimsListPage() {
 
     try {
       await axiosClient.post<ClaimCase>("/claims", payload);
-      setIsCreateOpen(false);
-      setForm(emptyForm);
-      setSuccessToast("Claim created successfully.");
+      showSuccess("Claim created successfully.");
+      setCreateDone(true);
+      window.setTimeout(() => {
+        setIsCreateOpen(false);
+        setForm(emptyForm);
+        setCreateDone(false);
+      }, closeDelay);
       window.dispatchEvent(new CustomEvent("claims-updated"));
       await refreshClaims();
     } catch (failure) {
@@ -556,7 +556,6 @@ export function ClaimsListPage() {
         )}
       </div>
 
-      {successToast && <div role="status" className="fixed right-5 top-5 z-50 rounded-lg bg-emerald-700 px-4 py-3 text-sm font-medium text-ink shadow-lg">{successToast}</div>}
 
       {openJourney && <StageDetailModal key={openJourney.journeyId} journeyId={openJourney.journeyId} initialStage={openJourney.stage} onStartClaim={startClaimFromJourney} onClose={() => setOpenJourney(null)} />}
 
@@ -567,7 +566,6 @@ export function ClaimsListPage() {
             void refreshPatients();
           }}
           onRegistered={async () => {
-            setSuccessToast("Patient registered successfully.");
             window.dispatchEvent(new CustomEvent("claims-updated"));
             await refreshClaims();
             await refreshPatients();
@@ -673,7 +671,7 @@ export function ClaimsListPage() {
               {formError && <p role="alert" className="text-sm text-red-600">{formError}</p>}
               <div className="flex justify-end gap-3 border-t border-line pt-4">
                 <button type="button" disabled={isSubmitting} onClick={() => setIsCreateOpen(false)} className="rounded-lg border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-surface-3">Cancel</button>
-                <button type="submit" disabled={isSubmitting} className="rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-on-gold hover:bg-gold-hover disabled:bg-surface-4 disabled:text-muted">{isSubmitting ? "Creating Patient Claim…" : "Create Patient Claim"}</button>
+                <button type="submit" disabled={isSubmitting || createDone} className="rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-on-gold hover:bg-gold-hover disabled:bg-surface-4 disabled:text-muted">{createDone ? "Claim Created ✓" : isSubmitting ? "Creating Patient Claim…" : "Create Patient Claim"}</button>
               </div>
             </form>
           </section>

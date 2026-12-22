@@ -13,10 +13,14 @@ import { fileKindLabels, stageTitles, type ClaimPrefill, type FileKind, type Jou
 import { documentLabels, fieldWarnings, missingFor } from "../../lib/fieldChecks";
 import { stageSources } from "../../lib/ocr/stageMerge";
 import { extractJourney, readDocument, type ExtractionReport } from "./autoExtract";
-import { DocumentPreview, journeyPreviewItems } from "./DocumentPreview";
+import { DocumentPreview } from "./LazyDocumentPreview";
+import { journeyPreviewItems } from "./previewItems";
 import { EmailThread } from "./EmailThread";
 import { JourneyPath } from "./JourneyPath";
-import { StageActions } from "./StageActions";
+import { DocumentRequest, StageActions } from "./StageActions";
+import { roleLabels } from "../../data/roles";
+import { showSuccess } from "../../lib/toast";
+import { confirmDialog } from "../../lib/confirm";
 import { errorMessage, inputClass, pillClass, primaryClass, secondaryClass } from "./ui";
 
 type Busy = "" | "uploading" | "reading" | "saving" | "working";
@@ -189,25 +193,25 @@ export function StageDetailModal({
   const canReview = reviewing && Boolean(detail) && detail!.insurerState === "NOT_SUBMITTED" && !detail!.closed && detail!.currentStage <= 2 && detail!.editableStages.includes(detail!.currentStage);
   const labels = documentLabels(files);
 
-  const confirmDiscard = useCallback(() => !dirty || window.confirm("Discard the unsaved details on this stage?"), [dirty]);
+  const confirmDiscard = useCallback(async () => !dirty || confirmDialog({ title: "Discard the unsaved details on this stage?", message: "The details you typed have not been saved.", confirmLabel: "Discard", cancelLabel: "Keep Editing", tone: "danger" }), [dirty]);
 
-  const close = useCallback(() => {
+  const close = useCallback(async () => {
     if (busy === "uploading" || busy === "saving" || busy === "working") return;
-    if (confirmDiscard()) onClose();
+    if (await confirmDiscard()) onClose();
   }, [busy, confirmDiscard, onClose]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (fullPreview) setFullPreview(false);
-      else close();
+      else void close();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [close, fullPreview]);
 
-  function chooseStage(next: StageNumber): void {
-    if (next === stage || working || !confirmDiscard()) return;
+  async function chooseStage(next: StageNumber): Promise<void> {
+    if (next === stage || working || !await confirmDiscard()) return;
     setStage(next);
     setReview(null);
     setSelectedId("");
@@ -229,6 +233,7 @@ export function StageDetailModal({
       setNotice(queued
         ? `${success} ${queued.sent ? `The document request was sent to ${queued.to}.` : `The document request to ${queued.to} was not sent: ${queued.message ?? "unknown error"} Send it from stage 2.`}`
         : success);
+      showSuccess(success);
       window.dispatchEvent(new CustomEvent("claims-updated"));
       return true;
     } catch (failure) {
@@ -362,13 +367,14 @@ export function StageDetailModal({
   /** Puts the journey on hold, or closes it, with the reviewer's reason. */
   async function stop(action: "holdJourney" | "rejectJourney"): Promise<void> {
     if (!review) return;
-    if (action === "rejectJourney" && !window.confirm("Reject this journey? It is closed for good and nobody is emailed.")) return;
+    if (action === "rejectJourney" && !await confirmDialog({ title: "Reject this journey?", message: "It is closed for good and nobody is emailed.", confirmLabel: "Reject Journey", tone: "danger" })) return;
     if (await runAction(action, { reason: review.reason.trim() }, action === "holdJourney" ? "The journey is on hold." : "The journey was rejected at review.")) setReview(null);
   }
 
   async function remove(): Promise<void> {
-    if (!current || !window.confirm(`Remove "${current.originalName}" from this stage? A stored copy is kept in the records.`)) return;
-    if (await change(() => axiosClient.delete<JourneyDetail>(`${base}/files/${current._id}`), "Removed from this stage.", "The document could not be removed.")) {
+    if (!current) return;
+    // Removed at once: a stored copy is kept in the records, so nothing is lost.
+    if (await change(() => axiosClient.delete<JourneyDetail>(`${base}/files/${current._id}`), `Removed "${current.originalName}" from this stage. A stored copy is kept in the records.`, "The document could not be removed.")) {
       setSelectedId("");
     }
   }
@@ -393,6 +399,12 @@ export function StageDetailModal({
   }
 
   const view = detail?.stages[stage - 1];
+  /** Who the journey is waiting for, at the step it is on. */
+  const pendingAt = !detail ? ""
+    : detail.closed ? ""
+      : detail.onHold ? "On hold"
+        : detail.waitingOn ? (detail.waitingOn === "INSURER" ? "Insurer" : "Hospital")
+          : detail.pendingDepartment ? roleLabels[detail.pendingDepartment] : "";
   /** Stage 3's details record the insurer's reply, so there are none to give until the claim has been submitted. */
   const awaitingSubmission = stage === 3 && detail?.insurerState === "NOT_SUBMITTED";
 
@@ -405,15 +417,18 @@ export function StageDetailModal({
               <h2 id="stage-detail-title" className="text-lg font-semibold text-ink">Stage {stage} · {stageTitles[stage]}</h2>
               {detail && (
                 <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
-                  <span>{detail.patientName} · {detail.claimNumber}</span>
+                  <span className="font-medium text-ink">{detail.patientName} · {detail.claimNumber}{detail.uhid ? ` · UHID ${detail.uhid}` : ""}</span>
                   <span className="rounded-full bg-surface-3 px-2 py-0.5 font-medium text-muted">{view?.label}</span>
+                  {pendingAt
+                    ? <span className="rounded-full border border-gold/40 bg-gold/10 px-2 py-0.5 font-semibold text-gold">Task pending at: {pendingAt}{detail.currentStage !== stage ? ` (stage ${detail.currentStage})` : ""}</span>
+                    : detail.closed && <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800">Completed</span>}
                   <span>Email reference {detail.tag}</span>
                 </p>
               )}
             </div>
-            <button type="button" aria-label="Close" autoFocus onClick={close} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-dim hover:bg-surface-3 hover:text-muted"><X size={18} /></button>
+            <button type="button" aria-label="Close" autoFocus onClick={() => void close()} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-dim hover:bg-surface-3 hover:text-muted"><X size={18} /></button>
           </div>
-          {detail && <JourneyPath stages={detail.stages} currentStage={stage} closed={false} onSelect={chooseStage} />}
+          {detail && <JourneyPath stages={detail.stages} currentStage={stage} closed={false} onSelect={(next) => void chooseStage(next)} />}
         </div>
         <input ref={fileInputRef} type="file" multiple accept={acceptedFiles} onChange={handleFile} className="sr-only" tabIndex={-1} aria-hidden="true" />
 
@@ -490,7 +505,10 @@ export function StageDetailModal({
                   <select aria-label="Document type to upload" value={kind} disabled={working} onChange={(event) => setUploadKind(event.target.value as FileKind)} className={`${inputClass} mt-3`}>
                     {stageSettings[stage].kinds.map((option) => <option key={option} value={option}>{fileKindLabels[option]}</option>)}
                   </select>
-                  <button type="button" disabled={working} onClick={() => chooseFile(null)} className={`${primaryClass} mt-3`}><Upload size={13} /> Manual Upload</button>
+                  <DocumentRequest detail={detail} stage={stage} disabled={working} run={runAction}>
+                    <button type="button" disabled={working} onClick={() => chooseFile(null)} className={secondaryClass}><Upload size={13} /> Manual Upload</button>
+                  </DocumentRequest>
+                  <p className="mt-2 text-[11px] text-muted-dim">Manual Upload is the backup for documents received outside email: portal, WhatsApp or hard copy.</p>
                 </div>
               ) : !current ? (
                 <p className="rounded-xl bg-surface-2 p-4 text-center text-xs text-muted">No documents on this stage. Your role can view it but cannot upload to it.</p>
@@ -524,10 +542,12 @@ export function StageDetailModal({
                 canEdit={canEdit}
                 run={runAction}
                 fetchPersonalMail={() => void fetchPersonalMail()}
-                onCreateClaim={(prefill) => {
-                  if (!detail.patientRecordId || !confirmDiscard()) return;
+                onAttach={() => { setUploadKind("OTHER"); chooseFile(null); }}
+                onCreateClaim={async (prefill) => {
+                  const patientRecordId = detail.patientRecordId;
+                  if (!patientRecordId || !await confirmDiscard()) return;
                   onClose();
-                  onStartClaim?.(detail.patientRecordId, prefill);
+                  onStartClaim?.(patientRecordId, prefill);
                 }}
               />
 

@@ -11,6 +11,7 @@ import { clearMatch, findRegistered, type EmailDraft } from "../journey/mailInta
 import { errorMessage, failureDetails, goneMessage, isNoLongerWaiting, secondaryClass } from "../journey/ui";
 import type { EmailContact, GmailStatus, PatientMatch } from "../../types/journey";
 import { loadImage } from "../../lib/ocr/imagePrep";
+import { closeDelay, showSuccess } from "../../lib/toast";
 
 interface PatientData {
   fullName: string;
@@ -434,6 +435,18 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
     await axiosClient.post(`/journeys/${journeyId}/files`, form, { headers: { "Content-Type": "multipart/form-data" } });
   }
 
+  /** Shows what succeeded, then closes after a moment. */
+  function finishWith(message: string, notice?: string): void {
+    setError("");
+    setSuccess(message);
+    setFinished(true);
+    showSuccess(message);
+    window.setTimeout(() => {
+      onRegistered(notice);
+      onClose();
+    }, closeDelay);
+  }
+
   /** Says what was saved and what was not, and leaves the form open so that it is read. */
   function stopWithWarning(message: string, notice: string): void {
     window.dispatchEvent(new CustomEvent("claims-updated"));
@@ -546,8 +559,7 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
         }
       }
       window.dispatchEvent(new CustomEvent("claims-updated"));
-      onRegistered();
-      onClose();
+      finishWith(fromEmail ? "Patient registered and the email's documents filed." : "Patient registered.");
     } catch (requestError) {
       await failed(requestError, "Unable to register the patient. Check the required fields and try again.");
     } finally {
@@ -565,8 +577,7 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
       clearMatch(fromEmail.id);
       fromEmail.onFiled?.();
       window.dispatchEvent(new CustomEvent("claims-updated"));
-      onRegistered("The email's documents are now filed on stage 1.");
-      onClose();
+      finishWith("The email's documents are now filed on stage 1.", "The email's documents are now filed on stage 1.");
     } catch (requestError) {
       await failed(requestError, "The documents still could not be filed. Try again.");
     } finally {
@@ -595,8 +606,7 @@ export function RegisterPatientModal({ onClose, onRegistered, wardOptions: _ward
           }
         }
         window.dispatchEvent(new CustomEvent("claims-updated"));
-        onRegistered(notice);
-        onClose();
+        finishWith(notice, notice);
       } else if (chosenImage && duplicate.activeJourneyId) {
         await saveToStageOne(duplicate.activeJourneyId, chosenImage);
         window.dispatchEvent(new CustomEvent("claims-updated"));

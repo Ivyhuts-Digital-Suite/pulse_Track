@@ -34,7 +34,7 @@ export interface DocumentNeeds {
 
 const numbered = (items: string[]): string => items.map((item, index) => `${index + 1}. ${item}`).join("\n");
 
-export function hospitalRequestMail(subject: MailSubject, needs: DocumentNeeds = { missing: ["Diagnosis reports", "Clinical notes", "Itemized hospital bill"], received: [] }) {
+export function hospitalRequestMail(subject: MailSubject, needs: DocumentNeeds = { missing: ["Itemized hospital bill", "Diagnosis report", "Clinical notes / discharge summary"], received: [] }) {
   const some = needs.received.length > 0;
   return compose(subject, `${some ? "Missing documents" : "Documents required"} for ${subject.patientName}`, [
     "Dear Team,",
@@ -68,7 +68,7 @@ export function insurerSubmissionMail(subject: MailSubject, details: { claimedAm
     `${patientLines(subject)}\n${details.diagnosis ? `Diagnosis: ${details.diagnosis}\n` : ""}Claimed amount: ${money(details.claimedAmount)}`,
     `Documents attached:\n${details.documents.map((name) => `- ${name}`).join("\n") || "- None"}`,
     details.note,
-    "Kindly confirm approval, or let us know if anything further is required.",
+    "Please reply with the approval / pre-authorisation letter stating the approved amount and your reference number, or with a query or denial letter if applicable.",
     "Regards,\nInsurance Desk",
   ]);
 }
@@ -79,6 +79,23 @@ export function queryReplyMail(subject: MailSubject, note: string, documents: st
     note,
     patientLines(subject),
     documents.length > 0 ? `Documents attached:\n${documents.map((name) => `- ${name}`).join("\n")}` : undefined,
+    "Regards,\nInsurance Desk",
+  ]);
+}
+
+/** Asks the insurer to pay an approved claim and to send the payment advice. */
+export function paymentRequestMail(subject: MailSubject, details: { approved?: number; reference?: string; followUp: boolean }) {
+  return compose(subject, `${details.followUp ? "Follow-up: payment" : "Payment request"} for ${subject.patientName}`, [
+    "Dear Claims Team,",
+    details.followUp
+      ? "We have not yet received payment for the approved claim below. Please release it at the earliest."
+      : "The claim below has been approved. Please release the payment.",
+    [
+      patientLines(subject),
+      details.approved !== undefined ? `Approved amount: ${money(details.approved)}` : "",
+      details.reference ? `Insurer reference: ${details.reference}` : "",
+    ].filter(Boolean).join("\n"),
+    "Please reply with the payment advice / settlement sheet showing the UTR number and any TDS or deductions.",
     "Regards,\nInsurance Desk",
   ]);
 }
@@ -98,7 +115,7 @@ export function approvalNoticeMail(subject: MailSubject, details: { approved?: n
   ]);
 }
 
-export function settlementNoticeMail(subject: MailSubject, details: { paid?: number; utr?: string; patientPaid?: number; receiptNo?: string }) {
+export function settlementNoticeMail(subject: MailSubject, details: { paid?: number; utr?: string; patientPaid?: number; receiptNo?: string; documents?: string[] }) {
   return compose(subject, "Your insurance claim has been settled", [
     `Dear ${subject.patientName},`,
     "Your hospital claim has been settled by your insurance company.",
@@ -109,6 +126,7 @@ export function settlementNoticeMail(subject: MailSubject, details: { paid?: num
       details.patientPaid !== undefined ? `Collected from you: ${money(details.patientPaid)}` : "",
       details.receiptNo ? `Receipt number: ${details.receiptNo}` : "",
     ].filter(Boolean).join("\n"),
+    details.documents?.length ? `Attached: ${details.documents.join(", ")}` : undefined,
     "Thank you. Contact the hospital billing desk if you have questions.",
     "Regards,\nHospital Insurance Desk",
   ]);

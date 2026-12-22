@@ -4,6 +4,7 @@ import { axiosClient } from "../../api/axiosClient";
 import { useAuth } from "../../context/AuthContext";
 import type { DriveMoveResult, DriveStatus } from "../../types/journey";
 import { errorMessage, secondaryClass } from "./ui";
+import { confirmDialog } from "../../lib/confirm";
 
 export function DriveSettings() {
   const { user } = useAuth();
@@ -51,8 +52,8 @@ export function DriveSettings() {
               window.location.assign(data.url);
               return "Opening Google…";
             }, "The Google Drive connection could not be started.")}>{status.configured ? "Reconnect Google Drive" : "Connect Google Drive"}</button>}
-            {ready && user?.role === "ADMIN" && status.waiting > 0 && <button type="button" disabled={busy} className={secondaryClass} onClick={() => {
-              if (!window.confirm("Move earlier documents into Google Drive? Their database copies are cleared once Drive confirms them. Every site that uses this database then needs the same Drive settings to open them.")) return;
+            {ready && user?.role === "ADMIN" && status.waiting > 0 && <button type="button" disabled={busy} className={secondaryClass} onClick={async () => {
+              if (!await confirmDialog({ title: "Move earlier documents into Google Drive?", message: "Their database copies are cleared once Drive confirms them. Every site that uses this database then needs the same Drive settings to open them.", confirmLabel: "Move to Drive" })) return;
               void run(async () => {
                 const { data } = await axiosClient.post<DriveMoveResult>("/drive/move");
                 await load();

@@ -220,6 +220,7 @@ export interface JourneyData {
     history?: Array<{ at: string; event: string; note?: string }>;
   };
   payment?: { amount: number; utr: string; paidOn: string };
+  paymentRequest?: { requestedAt: string; requestedTo: string; count: number };
   denial?: { notifiedAt?: string; notifiedTo?: string; method?: SendMethod; payableAmount?: number };
   collection?: {
     outcome: "SETTLED_INSURANCE" | "COLLECTED_PATIENT";
@@ -229,6 +230,7 @@ export interface JourneyData {
     receiptNo?: string;
     notes?: string;
     at: string;
+    noticeFileIds?: string[];
   };
 }
 

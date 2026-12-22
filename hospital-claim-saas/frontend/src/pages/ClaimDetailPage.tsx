@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { axiosClient } from "../api/axiosClient";
-import { DocumentPreview, journeyPreviewItems } from "../components/journey/DocumentPreview";
+import { DocumentPreview } from "../components/journey/LazyDocumentPreview";
+import { journeyPreviewItems } from "../components/journey/previewItems";
 import { JourneyPath } from "../components/journey/JourneyPath";
 import { StageDetailModal } from "../components/journey/StageDetailModal";
 import { formatAmount as formatMoney } from "../components/journey/ui";

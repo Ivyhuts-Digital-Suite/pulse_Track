@@ -10,7 +10,7 @@ import { WorkflowStage } from "../../types/workflow.types";
 import { recordAuditEvent } from "../audit/audit.service";
 import { gmailAccess } from "../gmail/gmail.access";
 import { MailSendError, sendJourneyMail, type JourneyMail } from "../gmail/gmail.send";
-import { approvalNoticeMail, denialNoticeMail, hospitalRequestMail, insurerSubmissionMail, patientDocumentsMail, queryReplyMail, settlementNoticeMail, type DocumentNeeds, type MailSubject } from "../gmail/gmail.templates";
+import { approvalNoticeMail, denialNoticeMail, hospitalRequestMail, insurerSubmissionMail, patientDocumentsMail, paymentRequestMail, queryReplyMail, settlementNoticeMail, type DocumentNeeds, type MailSubject } from "../gmail/gmail.templates";
 import { isIdCard } from "./journey.idcards";
 import { claimNumber, patientEmailOf } from "./journey.service";
 import { canEditStage, deriveJourney, hospitalStage, insurerState, patientBalance, patientStage } from "./journey.state";
@@ -27,6 +27,7 @@ const email = z.string().trim().toLowerCase().email().max(254);
 const optionalEmail = z.union([email, z.literal("")]).optional();
 const amount = z.number().finite().nonnegative().max(1e12);
 const text = z.string().trim().max(2000);
+const fileId = z.string().regex(/^[a-f\d]{24}$/i);
 
 const schemas = {
   requestHospital: z.object({ to: optionalEmail, send: z.boolean() }).strict(),
@@ -51,14 +52,17 @@ const schemas = {
   queryReply: z.object({ to: optionalEmail, send: z.boolean(), note: text.min(1), fileIds: z.array(z.string().regex(/^[a-f\d]{24}$/i)).max(10).default([]) }).strict(),
   resubmit: z.object({}).strict(),
   recordPayment: z.object({ amount: amount.positive(), utr: z.string().trim().min(3).max(80), paidOn: z.string().date() }).strict(),
+  requestPayment: z.object({ to: optionalEmail }).strict(),
   notifyDenial: z.object({ to: optionalEmail, send: z.boolean(), payableAmount: amount }).strict(),
   markCollected: z.object({
     patientAmount: amount.optional(),
     receiptNo: z.string().trim().max(80).optional(),
     notes: text.optional(),
+    /** Documents attached to the settlement email. */
+    noticeFileIds: z.array(fileId).max(10).default([]),
   }).strict(),
   setPatientEmail: z.object({ email: z.union([email, z.literal("")]) }).strict(),
-  sendNotice: z.object({ kind: z.enum(["approval", "settlement", "rejection"]) }).strict(),
+  sendNotice: z.object({ kind: z.enum(["approval", "settlement", "rejection"]), fileIds: z.array(fileId).max(10).optional() }).strict(),
   holdJourney: z.object({ reason: z.string().trim().min(3).max(500) }).strict(),
   resumeJourney: z.object({}).strict(),
   rejectJourney: z.object({ reason: z.string().trim().min(3).max(500) }).strict(),
@@ -76,6 +80,7 @@ export const actionStages: Record<ActionName, StageNumber> = {
   queryReply: 3,
   resubmit: 3,
   recordPayment: 4,
+  requestPayment: 4,
   notifyDenial: 5,
   markCollected: 6,
   // Open to everyone who can take the step that sends it.
@@ -118,11 +123,20 @@ async function deliver(context: Context, mail: Omit<JourneyMail, "journey" | "cl
   await sendJourneyMail({ ...mail, journey: context.journey, claim: context.claim, uhid: mailSubject(context).uhid }, context.client);
 }
 
+/** How the required documents are named in request emails. */
+const requestLabels: Partial<Record<FileKind, string>> = {
+  GOV_ID: "ID proof (government photo ID)",
+  POLICY_CARD: "Health insurance card",
+  DIAGNOSIS_REPORT: "Diagnosis report",
+  CLINICAL_NOTES: "Clinical notes / discharge summary",
+  ITEMIZED_BILL: "Itemized hospital bill",
+};
+
 /** The required documents of a stage that have arrived and those still missing, by label. */
 export function documentNeeds(files: Array<{ stage: number; kind: FileKind; stored: boolean }>, stage: 1 | 2): DocumentNeeds {
   const required = stage === 1 ? requiredPatientKinds : requiredHospitalKinds;
   const has = (kind: FileKind) => files.some((file) => file.stage === stage && file.kind === kind && file.stored);
-  const label = (kind: FileKind) => kindLabels[kind] ?? kind;
+  const label = (kind: FileKind) => requestLabels[kind] ?? kindLabels[kind] ?? kind;
   return { missing: required.filter((kind) => !has(kind)).map(label), received: required.filter(has).map(label) };
 }
 
@@ -158,18 +172,26 @@ async function emailPatient(context: Context, kind: NoticeKind): Promise<void> {
   if (!to) throw new ActionError(400, "No email address is saved for the patient. Add it on stage 1, then send again.");
 
   const subject = mailSubject(context);
+  const files = kind === "settlement" ? settlementFiles(context, data.collection?.noticeFileIds ?? []) : [];
   const claimed = data.insurer?.claimedAmount ?? claim?.encounter.estimatedAmount;
   const payable = patientBalance(data) ?? claimed ?? 0;
   const mail = kind === "approval"
     ? approvalNoticeMail(subject, { approved: data.insurer?.approvedAmount, claimed, reference: data.insurer?.reference })
     : kind === "settlement"
-      ? settlementNoticeMail(subject, { paid: data.collection?.insuranceAmount, utr: data.collection?.utr, patientPaid: data.collection?.patientAmount, receiptNo: data.collection?.receiptNo })
+      ? settlementNoticeMail(subject, { paid: data.collection?.insuranceAmount, utr: data.collection?.utr, patientPaid: data.collection?.patientAmount, receiptNo: data.collection?.receiptNo, documents: files.map((file) => file.originalName) })
       : denialNoticeMail(subject, { partial: false, reason: data.insurer?.reason ?? "Not stated", payable, claimed });
-  await deliver(context, { to, recipientType: "PATIENT", purpose: noticePurposes[kind], stage: kind === "approval" ? 3 : kind === "rejection" ? 5 : 6, ...mail });
+  await deliver(context, { to, recipientType: "PATIENT", purpose: noticePurposes[kind], stage: kind === "approval" ? 3 : kind === "rejection" ? 5 : 6, files, ...mail });
 
   const at = new Date().toISOString();
   data.notices = { ...data.notices, [kind]: { status: "SENT", at, to } };
   if (kind === "rejection") data.denial = { notifiedAt: at, notifiedTo: to, method: "EMAIL", payableAmount: payable };
+}
+
+/** The chosen settlement documents: only stored stage 4 and 6 documents can go to the patient. */
+function settlementFiles(context: Context, ids: string[]): JourneyFileRecord[] {
+  const files = context.files.filter((file) => ids.includes(file._id) && file.stored && (file.stage === 4 || file.stage === 6));
+  if (files.length !== ids.length) throw new ActionError(400, "A chosen document is no longer on stage 4 or 6. Choose the documents again.");
+  return files;
 }
 
 /**
@@ -291,6 +313,10 @@ const handlers: Handlers = {
   },
 
   async sendNotice(context, input) {
+    if (input.kind === "settlement" && input.fileIds && context.data.collection) {
+      settlementFiles(context, input.fileIds);
+      context.data.collection.noticeFileIds = input.fileIds;
+    }
     await emailPatient(context, input.kind as NoticeKind);
   },
 
@@ -367,6 +393,27 @@ const handlers: Handlers = {
     context.data.payment = { ...input, recordedAt: new Date().toISOString() } as NonNullable<JourneyData["payment"]>;
   },
 
+  async requestPayment(context, input) {
+    requireClaim(context);
+    const { data } = context;
+    const state = insurerState(data);
+    if (state !== "APPROVED" && state !== "PARTIAL") throw new ActionError(409, "Payment can only be requested after the insurer approves the claim.");
+    if (data.payment) throw new ActionError(409, "The insurer's payment is already recorded.");
+    const to = input.to || data.paymentRequest?.requestedTo || data.insurer?.submittedTo || "";
+    const previous = [...await listJourneyEmails(context.journey._id)].reverse().find((item) => item.senderType === "INSURER");
+    const followUp = Boolean(data.paymentRequest);
+    const mail = paymentRequestMail(mailSubject(context), { approved: data.insurer?.approvedAmount, reference: data.insurer?.reference, followUp });
+    await deliver(context, {
+      to,
+      recipientType: "INSURER",
+      purpose: followUp ? "payment follow-up" : "payment request",
+      stage: 4,
+      thread: previous ? { threadId: previous.threadId, rfcMessageId: previous.rfcMessageId, subject: previous.subject } : undefined,
+      ...mail,
+    });
+    data.paymentRequest = { requestedAt: new Date().toISOString(), requestedTo: to, count: (data.paymentRequest?.count ?? 0) + 1 };
+  },
+
   async notifyDenial(context, input) {
     const { data } = context;
     const state = insurerState(data);
@@ -411,6 +458,7 @@ const handlers: Handlers = {
       receiptNo: input.receiptNo || undefined,
       notes: input.notes || undefined,
       at: at.toISOString(),
+      ...(state === "APPROVED" && input.noticeFileIds.length ? { noticeFileIds: settlementFiles(context, input.noticeFileIds).map((file) => file._id) } : {}),
     };
     const settled = data.payment?.amount ?? 0;
     claim.isClosed = true;

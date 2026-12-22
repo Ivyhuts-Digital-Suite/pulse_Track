@@ -71,7 +71,8 @@ export function CaseChatbox({ caseId }: { caseId: string }) {
 
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 4000);
+    // No polling while the tab is hidden; becoming visible again refreshes at once.
+    const timer = window.setInterval(() => document.visibilityState === "visible" && void refresh(), 4000);
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") void refresh();
     };

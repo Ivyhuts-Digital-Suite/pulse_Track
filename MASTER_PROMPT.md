@@ -1874,3 +1874,753 @@ PS C:\Users\preet\OneDrive\Desktop\P_Pulse_Track> npm run dev
   - The API listens at once and answers 503 "The server is connecting to the database…" until the database is ready. `/api/health` still answers.
   - It keeps retrying with a backoff that grows to at most 30 s, never giving up, then starts the Gmail polling.
   - Tested against a database host that does not exist: health 200, API 503, retries continuing.
+
+### 57. Eight Workflow and UX Improvements — December 19, 2026
+
+````text
+I want to implement 8 targeted UI/UX and workflow improvements in Pulse Track (`hospital-claim-saas`).
+
+**IMPORTANT — DO NOT edit any files yet.**
+First, review the codebase and these 8 requirements, then give me:
+1. Your honest feedback on each item (let me know if any change conflicts with existing logic, could hurt UX, or has a better/simpler alternative).
+2. Your understanding of what you plan to change (exact files/components affected and approach).
+3. Wait for my explicit approval before making any code edits.
+
+### Constraints (for when approved):
+- Do NOT break or alter existing working workflows, database schemas, or backend DNS/Gmail sync logic.
+- Keep everything strictly minimal and practical — do NOT add unnecessary fields, extra steps, or bloated email checklists.
+- Do NOT commit or push to GitHub yet — leave all changes local so I can verify them first.
+
+---
+
+### The 8 Proposed Changes:
+
+1. **Insurer Reply Amount Extraction (Stage 3)**
+   - When reading an insurer reply email body or an attached approval/pre-auth letter PDF in Stage 3 (`Insurer Reply`), automatically extract the approved amount and pre-fill the `Approved amount (INR)` field.
+   - Safe fallback: ONLY pre-fill if a clear approved amount is explicitly mentioned in the email or PDF. If the reply only says something generic like "Approved" with no amount, leave the field blank (do NOT blindly copy the claimed amount) so the TPA Desk verifies and enters it manually.
+
+2. **Modal / Popup Auto-Close on Success (Global across roles)**
+   - Apply consistent behavior to all action modals/popups across all user roles (e.g., Approve / Send Email & Notify Patient, Register Patient, Assign to Patient, Record Payment, Save & Complete, etc.):
+     - On **success**: show a clear toast notification and automatically close the modal after a brief ~800ms delay.
+     - On **error / validation failure**: keep the modal open with the entered data intact and display the error message.
+     - Do NOT auto-redirect away from full detail pages (like `/claims/:id`) — only auto-close modals/drawers.
+
+3. **Claim Journey Card Header & Pending Task Owner Label**
+   - Ensure every `Claim journey` card and stage modal clearly displays a compact header with:
+     - `Patient Name · Claim No. · UHID`
+     - `Task pending at: [Department / Role]` (e.g., `TPA / Insurance Desk`, `Clinical Team`, `Insurer`, `Accounts`, etc.)
+
+4. **Stage 4 Payment Request / Follow-up Email Button**
+   - In Stage 4 (`Claim · Awaiting payment`), add a manual **`Request Payment / Send Follow-up`** button (do NOT auto-send immediately upon approval).
+   - Clicking it sends a concise email to the insurer requesting payment disbursement and the Payment Advice / Settlement Sheet with UTR details.
+   - After sending, track the timestamp and show a small `Last requested on [date/time]` label, switching the button text to `Send Follow-up`.
+
+5. **Stage 6 Settlement Advice Attachment on Notify Patient**
+   - In Stage 6 (`Collect`), right above the **`Send Email & Notify Patient`** button, add an inline **`Attach documents to email:`** section:
+     - If a Settlement Advice / Payment Advice (or co-pay Receipt, if collected) is already uploaded in Stage 4 or Stage 6, display it as a pre-checked checkbox (e.g., `[✓] Settlement_Advice.pdf`).
+     - Include a compact `+ Attach / Browse file` button so the TPA Desk can attach a missing file directly without leaving the form.
+     - Ensure the selected files are actually sent as email attachments to the patient.
+
+6. **Minimal, Strictly Essential Outgoing Email Templates**
+   - Review and tighten outgoing email templates across all stages so they request ONLY what is genuinely required:
+     - Stage 1 (Patient): Health Insurance Card, ID Proof, Signed Consent Form.
+     - Stage 2 (Clinical Team / Hospital): Itemized Hospital Bill, Diagnosis Report, Clinical Notes / Discharge Summary.
+     - Stage 3 (Insurer): Approval / Pre-Auth Letter (with approved amount & reference no.) — or Query/Denial Letter if applicable.
+     - Stage 4 (Insurer): Payment Advice / Settlement Sheet (with UTR no. & TDS/deductions).
+     - Stage 6 (Patient): Settlement Advice PDF (and Co-pay Receipt only if collected).
+
+7. **Per-Document `Request via Email` / `Send Follow-up` Button next to Manual Upload**
+   - Across every stage's document upload section, make it immediately clear whether a document is expected via email or uploaded manually:
+     - When a required document is missing, display a clear status label: `Pending: [Document Name] · Expected via email from [Role]` (changing to `Received via email` once auto-fetched, or `Uploaded manually` if uploaded via backup).
+     - Place a primary **`Request via Email`** button right next to the **`Manual Upload`** button (label Manual Upload clearly as backup for documents received outside email, e.g., portal/WhatsApp/hard copy).
+     - Clicking `Request via Email` sends a concise email to the respective role asking specifically for that missing required document, then updates the button to **`Send Follow-up`** with `Last requested on [date/time]`.
+
+8. **Completed Action State & Accidental Re-submit Prevention (All Stages)**
+   - Once a stage's primary action is completed (e.g., Payment recorded in Stage 4, Decision recorded in Stage 3, Collection completed in Stage 6), do NOT leave the active input form and primary yellow action button (`Record Payment`, etc.) openly visible.
+   - Instead, show a clean completed state badge/summary (e.g., `Payment Recorded ✓` / `Action Done ✓`) with a subtle secondary **`Edit / Correct`** button.
+   - Only when the user explicitly clicks **`Edit / Correct`** should the form expand/unlock, and its button label should read **`Update [Action]`** (e.g., `Update Payment`) instead of repeating `Record Payment`.
+
+---
+
+Please respond with your feedback and implementation plan first. Wait for my go-ahead before editing any code.
+````
+
+Follow-up prompt:
+
+````text
+Great review — go ahead with the implementation using your recommended approach on all 3 decisions:
+
+1. **Item 2 (Auto-close):** Keep the stage pop-up **open**, show the toast notification, and collapse the form to its completed state (Item 8) so warnings like "email was not sent" are never hidden. Auto-close only the small modals on success.
+2. **Item 6 (Signed Consent Form):** **Leave it out** for now — do not add a new required document type or block in-progress Stage 1 journeys. Keep the email templates strictly minimal as proposed.
+3. **Item 7 (Request via Email):** Go with your **simplified version** — per-document status chips (`Pending · expected via email from [Role]`, `Received via email`, `Uploaded manually`), one consolidated `Request via Email` button next to `Manual Upload` (backup), switching to `Send Follow-up` with `Last requested on [date/time]` after the first send.
+
+Proceed with all 8 changes locally, update `MASTER_PROMPT.md`, run typecheck/build checks, and give me a concise summary of what changed and how to test each item. **Do NOT commit or push yet.**
+````
+
+**Implemented:**
+- **Approved amount (stage 3):** a new reader takes only an amount the insurer explicitly calls approved, sanctioned or authorised (newest stage 3 letter first, then the reply email). Requested, claimed and estimated amounts are never used. Choosing Approved or Partially approved pre-fills the field with "Filled from <source> · check it". When nothing explicit is found, the field stays blank with a prompt to enter it from the letter.
+- **Success feedback:** a shared success toast (beside the existing email toasts). Register Patient and both Create Claim forms show the toast, then close after 800 ms. On an error they stay open with the data kept. The stage pop-up stays open and shows the toast; finished forms collapse.
+- **Header:** the stage pop-up shows `Patient · Claim no. · UHID` and `Task pending at: <desk / Insurer / Hospital>` (with the stage when it is a different one). Journey cards already showed these.
+- **Stage 4:** a `Request Payment` button emails the insurer (in the insurer thread) asking for payment and the payment advice / settlement sheet with UTR and deductions. It then reads `Send Follow-up` with "Last requested on …". New `requestPayment` action; the time is kept in the journey data, so there is no schema change.
+- **Stage 6:** an "Attach documents to email:" list above Send Email & Notify Patient. Payment advice and receipts on stages 4 and 6 are ticked by default, and "+ Attach / Browse file" uploads a file and ticks it. The chosen files are attached to the settlement email, including its resend.
+- **Email templates:** request emails name ID proof, health insurance card, itemized bill, diagnosis report and clinical notes / discharge summary. The claim submission asks for the approval / pre-auth letter with approved amount and reference no. (or a query/denial letter). New payment request template. The settlement email lists its attachments. No consent form was added.
+- **Document status and requests:** status chips read `Pending: <document> · expected via email from <role>`, `Received via email` or `Uploaded manually`; stage 3 and 4 show the insurer letter and payment advice once due. One `Request via Email` button (then `Send Follow-up` with "Last requested on …") sits next to `Manual Upload`, which is labelled as the backup for portal, WhatsApp or hard copy documents. Stage 2 keeps its hospital email field and a "Mark as Requested" link.
+- **Completed states:** stage 4 shows `Payment Recorded ✓` with `Edit / Correct`; the form then opens with `Update Payment` and Cancel. Stage 5 shows `Patient Notified ✓` with `Edit / Correct`. Stage 3 and 6 forms already hide once done.
+
+### 58. In-App Confirmations Instead of Browser Pop-ups — December 19, 2026
+
+````text
+Replace all native browser `window.confirm()` / `window.alert()` dialogs (specifically the one triggered when removing a document from a stage, e.g., `Remove "<filename>" from this stage?`) with our app's existing toast notification pattern:
+- On clicking `Remove`, remove the document directly and show a clear success toast (e.g., `Removed "<filename>" from this stage`).
+- If there are any other native `window.confirm()` calls in the frontend, replace them with a clean custom dark-purple/gold in-app confirm dialog or inline confirmation so the browser's `localhost:5173 says` popup never appears.
+- Do NOT break existing document removal/records logic.
+- Do NOT commit or push yet.
+````
+
+**Implemented:**
+- **Remove** now removes the document at once, with no confirm. A success toast reads `Removed "<file>" from this stage. A stored copy is kept in the records.` The removal and records logic is unchanged.
+- **In-app confirm dialog:** a new `confirmDialog()` helper and a `ConfirmDialog` mounted in the layout, in the plum and gold theme. It replaces the other five `window.confirm` calls: discard unsaved stage details, reject journey, reopen a rejected claim, close a claim without an email, and move documents to Drive.
+- Steps that cannot be undone use a rose button and start focused on Cancel. Escape or a click outside cancels only the dialog, so the stage pop-up beneath stays open with its typed details.
+- No `window.confirm`, `alert` or `prompt` calls remain in the frontend.
+
+### 59. API No Longer Crashes When Neon Drops a Connection — December 19, 2026
+
+````text
+PS C:\Users\preet\OneDrive\Desktop\P_Pulse_Track> npm run dev
+
+> dev
+> npm run dev --prefix hospital-claim-saas
+
+
+> hospital-claim-saas@1.0.0 dev
+> concurrently -n "API,WEB" -c "cyan,magenta" "npm run dev --prefix backend" "npm run dev --prefix frontend"
+
+[API] 
+[API] > hospital-claim-saas-backend@1.0.0 dev
+[API] > tsx watch src/server.ts
+[API] 
+[WEB] 
+[WEB] > hospital-claim-saas-frontend@1.0.0 dev
+[WEB] > vite
+[WEB] 
+[WEB] 
+[WEB]   VITE v6.4.6  ready in 1171 ms
+[WEB] 
+[WEB]   ➜  Local:   http://localhost:5173/
+[WEB]   ➜  Network: use --host to expose
+[API] Server running on http://localhost:5000
+[API] Connected to Postgres
+[API] Gmail is checked every 30 seconds
+[API] Gmail: 0 filed, 1 waiting to be assigned, 0 failed
+[API] This network's DNS could not find [redacted] (ENOTFOUND); using public DNS for it instead.
+[API] node:events:505
+[API]     throw er; // Unhandled 'error' event
+[API]     ^
+[API] 
+[API] Error: read ECONNRESET
+[API]     at TLSWrap.onStreamRead (node:internal/stream_base_commons:221:20)
+[API] Emitted 'error' event on Client instance at:
+[API]     at Client._handleErrorEvent (C:\Users\preet\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\pg\lib\client.js:422:10)
+[API]     at Connection.emit (node:events:514:20)
+[API]     at TLSSocket.reportStreamError (C:\Users\preet\OneDrive\Desktop\P_Pulse_Track\hospital-claim-saas\backend\node_modules\pg\lib\connection.js:59:12)
+[API]     at TLSSocket.emit (node:events:514:20)
+[API]     at emitErrorNT (node:internal/streams/destroy:170:8)
+[API]     at emitErrorCloseNT (node:internal/streams/destroy:129:3)
+[API]     at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {
+[API]   errno: -4077,
+[API]   code: 'ECONNRESET',
+[API]   syscall: 'read'
+[API] }
+[API] 
+[API] Node.js v26.13.1
+[WEB] 7:52:56 pm [vite] http proxy error: /api/gmail/sync/auto
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:56 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:56 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:56 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:56 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:56 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:56 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:56 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:56 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:56 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:56 pm [vite] http proxy error: /api/claims
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:56 pm [vite] http proxy error: /api/users/active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:56 pm [vite] http proxy error: /api/patients
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:56 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:56 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:57 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:57 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:57 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:57 pm [vite] http proxy error: /api/claims
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:57 pm [vite] http proxy error: /api/users/active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:57 pm [vite] http proxy error: /api/patients
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:57 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 7:52:57 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/claims
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/users/active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/patients
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/claims
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/users/active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/patients
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:57 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:59 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:59 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:59 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:01:59 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:13:46 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:13:46 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:13:46 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:13:46 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:13:46 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:13:46 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:13:46 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:13:48 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:13:48 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:13:48 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:13:48 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:29 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:29 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:29 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:29 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:29 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:29 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:29 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:33 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:33 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:33 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:33 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:39 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:39 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:39 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:39 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:39 pm [vite] http proxy error: /api/claims
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:39 pm [vite] http proxy error: /api/users/active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:39 pm [vite] http proxy error: /api/patients
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:39 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:39 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:39 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:39 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:39 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:39 pm [vite] http proxy error: /api/claims
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:39 pm [vite] http proxy error: /api/users/active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:39 pm [vite] http proxy error: /api/patients
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:39 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:39 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:39 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:43 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:43 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:43 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:43 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:43 pm [vite] http proxy error: /api/claims
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:43 pm [vite] http proxy error: /api/users/active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:43 pm [vite] http proxy error: /api/patients
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:43 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:43 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:43 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:43 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:43 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:43 pm [vite] http proxy error: /api/claims
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:43 pm [vite] http proxy error: /api/users/active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:43 pm [vite] http proxy error: /api/patients
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:43 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:43 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:16:43 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:02 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:02 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:02 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:02 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:04 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:04 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:04 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:04 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:04 pm [vite] http proxy error: /api/claims
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:04 pm [vite] http proxy error: /api/users/active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:04 pm [vite] http proxy error: /api/patients
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:04 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:04 pm [vite] http proxy error: /api/gmail/mailbox/unseen
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:04 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:04 pm [vite] http proxy error: /api/journeys?status=active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:04 pm [vite] http proxy error: /api/journeys?status=all
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:04 pm [vite] http proxy error: /api/claims
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:04 pm [vite] http proxy error: /api/users/active
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:04 pm [vite] http proxy error: /api/journeys/unread-documents
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:04 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:04 pm [vite] http proxy error: /api/patients
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:04 pm [vite] http proxy error: /api/gmail/status
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+[WEB] 8:17:14 pm [vite] http proxy error: /api/auth/login
+[WEB] AggregateError [ECONNREFUSED]: 
+[WEB]     at internalConnectMultiple (node:net:1492:18)
+[WEB]     at afterConnectMultiple (node:net:2161:7)
+
+   fix this error
+````
+
+**Implemented:**
+- **Cause:** Neon reset a database connection (ECONNRESET) while a transaction was holding it during a Gmail or Drive call. The `pg` pool only listens for errors on idle connections, so the error on the in-use connection went unhandled and the API process exited. The Vite ECONNREFUSED lines only followed from that.
+- **Fix** (`config/db.ts`): every connection now gets its own error listener when it is opened. A dropped connection is logged in one line ("Postgres connection dropped (ECONNRESET). It will be replaced."), skips the rollback it can no longer run, and is closed instead of going back to the pool. The request then fails cleanly, as a 503 where it is a connection error, and the next request gets a fresh connection.
+- **Tested:** reset the socket of a connection held mid-transaction. The transaction rejected, the process stayed up, and the next query succeeded on a new connection. The journey suite still passes.
+
+### 60. Deadlock Fix and Faster Loading — December 22, 2026
+
+````text
+Fix the PostgreSQL deadlock error (`40P01`) and improve overall responsiveness in Pulse Track (`hospital-claim-saas`).
+
+### Strict Constraints:
+- Do NOT break, alter, or remove any existing working feature, UI flow, stage workflow, database schema, or Gmail sync/DNS logic.
+- Make only minimal, targeted changes needed for the deadlock fix and speed improvements.
+- Do NOT run `git commit` or `git push` — leave all changes local so I can verify them first.
+
+### 1. Fix Deadlock (`40P01`) in `journey.controller.ts`
+Error log shows:
+`error: deadlock detected` (`code: '40P01'`) while updating `journey_files` inside `saveStageFields` (`src/modules/journeys/journey.controller.ts:164` / line 215).
+- Inspect `saveStageFields` and any other function that updates `journey_files` (including Gmail sync / OCR update / file upload handlers).
+- Ensure NO slow I/O (Gmail API, Drive upload, OCR) runs inside a DB `transaction(...)`.
+- Lock/update rows in a consistent deterministic order (e.g., `ORDER BY id`) across all transactions touching `journey_files`.
+- Add a small retry helper (max 3 attempts with 50–150ms jittered backoff) specifically for Postgres error code `40P01` in `transaction(...)` or `saveStageFields`.
+
+### 2. Make Document Scanning, Email Sending & State Saving Fast/Responsive
+- **Email sending:** Return the API response immediately after saving DB state, and send Gmail API emails asynchronously in the background (with proper error logging and UI status/toast fallback if sending fails — keeping the existing "email not sent" warning flow intact).
+- **Document scanning / OCR:** Ensure file upload responds quickly without blocking the UI; run OCR extraction asynchronously and update only the relevant fields (without holding a DB lock).
+- **State saving:** Avoid concurrent overlapping `saveStageFields` calls from the frontend — prevent duplicate requests while saving, debounce auto-saves if any, and update only changed fields.
+- **Gmail sync (30s poll):** Verify it skips already-processed messages and doesn't hold long locks on `journey_files`.
+
+### After completing:
+- Run backend `tsc` and frontend `npm run build` checks to confirm zero regressions.
+- Give a concise summary of what changed and how to test locally.
+- Do NOT commit or push also do not perform unnesessary tasks and ask me for my confermation before starting actual development ,first list what didi you understand and what are you going to update /change ,also suggest me tips to make site effective and quick responsive
+````
+
+Follow-up prompt:
+
+````text
+Yes, go ahead with changes 1, 2, and 3 (backend only for the deadlock fix — keep emails sent during the action).
+
+After that, also implement these 2 small frontend performance improvements in `hospital-claim-saas/frontend`:
+1. **Lazy-load heavy routes/components:** Use `React.lazy()` and `<Suspense>` for the Mailbox, Settings, and Claims pages, plus the PDF reader, with minimal theme-matching loading fallbacks.
+2. **Pause polling in background tabs:** Pause the 30s mail check and unread-badge polling when `document.visibilityState === 'hidden'`, and resume (with a single refresh if needed) when visible again.
+
+Strict constraints:
+- Do NOT break or alter any existing workflows, routes, UI styling, or DB schema.
+- Run backend `tsc`, the journey test suite, and frontend `npm run build` after editing.
+- Do NOT run `git commit` or `git push` — leave all changes local for verification.
+````
+
+**Implemented:**
+- **Deadlock cause:** Save & Update Stage locked the journey row and then its document rows. Changing a document (how OCR saves what it read), removing one and Replace on upload locked the document row and then the journey row. Run together, they deadlocked (`40P01`).
+- **One lock order:** document change, remove and upload now lock the journey row first, like saving a stage, autofill, actions and Gmail filing. Every write on a journey queues on that one row, so the document updates can no longer deadlock.
+- **Deadlock retry:** `transaction(work, { retryDeadlock: true })` retries `40P01` up to 3 attempts with a 50–150 ms random pause. It is used only by the database-only transactions (save stage, autofill, document change, remove, upload). Transactions that send email do not retry, so an email is never sent twice.
+- **Gmail filing:** attachments are copied to Google Drive before the journey is locked, then a short transaction files them. Copies it does not use, and all of them if filing fails, are removed from Drive. Before this, a slow upload could hold a journey locked for up to a minute per file.
+- Emails are still sent during the action, as agreed. Already-processed Gmail messages are still skipped.
+- **Frontend:** the Claims, Claim detail, Mailbox and Settings pages and the full-screen document viewer load on first use (`React.lazy` + `Suspense`, with a theme-matched loading line). The main bundle went from 512 KB to 446 KB; PDF.js was already loaded on demand.
+- **Background tabs:** the 30 s mail check stops scheduling while the tab is hidden, the Mailbox badge check pauses, and the claim chat no longer polls every 4 s in a hidden tab. Each checks once as soon as the tab is visible again.
+- **Checks:** backend `tsc` clean, journey suite 111/111, frontend build OK, mailbox UI 49/49, confirm-dialog UI 18/18.

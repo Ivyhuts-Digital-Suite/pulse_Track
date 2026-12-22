@@ -131,6 +131,8 @@ export interface JourneyData {
   draft?: { detectedAt: string; messageId: string; subject: string; diagnosis?: string; amount?: number };
   insurer?: InsurerProgress;
   payment?: { amount: number; utr: string; paidOn: string; recordedAt: string };
+  /** The last time the insurer was asked to pay, and how often. */
+  paymentRequest?: { requestedAt: string; requestedTo: string; count: number };
   denial?: { notifiedAt?: string; notifiedTo?: string; method?: SendMethod; payableAmount?: number };
   collection?: {
     outcome: "SETTLED_INSURANCE" | "COLLECTED_PATIENT";
@@ -140,5 +142,7 @@ export interface JourneyData {
     receiptNo?: string;
     notes?: string;
     at: string;
+    /** Stage 4 and 6 documents attached to the settlement email to the patient. */
+    noticeFileIds?: string[];
   };
 }

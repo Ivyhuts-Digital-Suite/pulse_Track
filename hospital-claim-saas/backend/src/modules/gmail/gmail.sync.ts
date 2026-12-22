@@ -167,14 +167,45 @@ async function download(gateway: MailGateway, message: MailMessage): Promise<Dow
 const summaries = (attachments: DownloadedAttachment[]): EmailAttachment[] =>
   attachments.map(({ content: _content, oversize: _oversize, ...rest }) => rest);
 
+/** Drive copies made for a message's attachments before its journey is locked. */
+type DriveCopies = Map<DownloadedAttachment, { id: string; link?: string }>;
+
+/** Whether an attachment is new to a stage: the same file is often attached again further down a thread. */
+const isNewOn = (files: Array<{ stage: number; originalName: string; size: number }>, stage: number, attachment: DownloadedAttachment): boolean =>
+  !files.some((file) => file.stage === stage && file.originalName === attachment.name && file.size === attachment.size);
+
+/**
+ * Copies a message's new documents to Google Drive before anything is locked, so that a slow upload never
+ * holds the journey while people are working on it. If one upload fails, the copies already made are removed.
+ */
+async function copyToDrive(hospitalId: string, journeyId: string, stage: number, attachments: DownloadedAttachment[]): Promise<DriveCopies> {
+  const copies: DriveCopies = new Map();
+  if (!isDriveConfigured() || !attachments.some((attachment) => attachment.content)) return copies;
+  const journey = await findJourney(journeyId, hospitalId);
+  if (!journey) return copies;
+  const existing = await listFiles([journey._id]);
+  try {
+    for (const attachment of attachments) {
+      if (!attachment.content || !isNewOn(existing, stage, attachment)) continue;
+      copies.set(attachment, await storeInDrive({ folder: journey.tag, name: attachment.name, mimeType: attachment.mimeType, content: attachment.content }));
+    }
+  } catch (error) {
+    await discardFromDrive([...copies.values()].map((copy) => copy.id));
+    throw error;
+  }
+  return copies;
+}
+
 /** Adds the files to the journey and updates what the message tells us. The journey must be locked. */
 async function applyToJourney(
   journey: JourneyRecord,
   email: Pick<EmailRecord, "_id" | "senderType" | "stage" | "subject" | "body" | "sentAt" | "suggestion">,
   attachments: DownloadedAttachment[],
   client: Queryable,
-  /** Collects what was put in Drive, to be cleared away if the message cannot be saved. */
-  uploaded: string[],
+  /** Drive copies made beforehand. A document without one is kept in the database, never uploaded under the lock. */
+  copies: DriveCopies,
+  /** Collects the Drive copies that were used. */
+  used: Set<string>,
 ): Promise<void> {
   const stage = email.stage as StageNumber;
   const existing = await listFiles([journey._id], client);
@@ -182,12 +213,9 @@ async function applyToJourney(
   for (const attachment of attachments) {
     // Unsupported and mislabelled files are only noted on the email itself.
     if (!attachment.content && !attachment.oversize) continue;
-    // The same file is often attached again further down a thread.
-    if (existing.some((file) => file.stage === stage && file.originalName === attachment.name && file.size === attachment.size)) continue;
-    const copy = attachment.content && isDriveConfigured()
-      ? await storeInDrive({ folder: journey.tag, name: attachment.name, mimeType: attachment.mimeType, content: attachment.content })
-      : undefined;
-    if (copy) uploaded.push(copy.id);
+    if (!isNewOn(existing, stage, attachment)) continue;
+    const copy = copies.get(attachment);
+    if (copy) used.add(copy.id);
     await insertFile({
       journeyId: journey._id,
       stage,
@@ -227,13 +255,20 @@ async function applyToJourney(
   await saveJourneyData(journey._id, data, client);
 }
 
-/** A transaction that also removes its Drive copies if it fails, so a retry does not leave duplicates. */
-async function filing<Result>(work: (client: Parameters<Parameters<typeof transaction>[0]>[0], uploaded: string[]) => Promise<Result>): Promise<Result> {
-  const uploaded: string[] = [];
+/**
+ * A short transaction that files a message with Drive copies made beforehand. Copies it did not use, and all of
+ * them if it fails, are removed, so that a retry does not leave duplicates.
+ */
+async function filing<Result>(copies: DriveCopies, work: (client: Parameters<Parameters<typeof transaction>[0]>[0], used: Set<string>) => Promise<Result>): Promise<Result> {
+  const made = [...copies.values()].map((copy) => copy.id);
+  const used = new Set<string>();
   try {
-    return await transaction((client) => work(client, uploaded));
+    const result = await transaction((client) => work(client, used));
+    const unused = made.filter((id) => !used.has(id));
+    if (unused.length) await discardFromDrive(unused);
+    return result;
   } catch (error) {
-    await discardFromDrive(uploaded);
+    await discardFromDrive(made);
     throw error;
   }
 }
@@ -291,14 +326,15 @@ async function processMessage(hospitalId: string, gateway: MailGateway, message:
   }
 
   const attachments = outbound ? [] : await download(gateway, message);
-  await filing(async (client, uploaded) => {
+  const copies = await copyToDrive(hospitalId, journeyId, record.stage ?? 0, attachments);
+  await filing(copies, async (client, used) => {
     const journey = await findJourney(journeyId, hospitalId, { client, lock: true });
     if (!journey) return;
     const stored = await insertEmail({
       ...record,
       attachments: outbound ? message.attachments.map(({ name, mimeType, size }) => ({ name, mimeType, size })) : summaries(attachments),
     }, client);
-    if (stored && !outbound) await applyToJourney(journey, stored, attachments, client, uploaded);
+    if (stored && !outbound) await applyToJourney(journey, stored, attachments, client, copies, used);
   });
   context.threads.set(message.threadId, journeyId);
   context.threadTypes.set(message.threadId, sender);
@@ -557,14 +593,15 @@ export async function assignUnmatched(
     attachments = ready.attachments;
   }
   const downloaded = attachments;
-  return filing(async (client, uploaded) => {
+  const copies = await copyToDrive(hospitalId, journeyId, stage, downloaded);
+  return filing(copies, async (client, used) => {
     const journey = await findJourney(journeyId, hospitalId, { client, lock: true });
     const email = await findEmail(emailId, hospitalId, client);
     if (!journey || !email || email.journeyId) return "missing";
     const senderType = recognised ?? (email.senderType !== "UNKNOWN" ? email.senderType : stage === 1 ? "PATIENT" : stage === 2 ? "HOSPITAL" : "INSURER");
     const suggestion = senderType === "INSURER" ? classifyInsurerReply(email.subject, email.body) ?? undefined : undefined;
     await assignEmail(emailId, journeyId, stage, { senderType, suggestion }, summaries(downloaded), client);
-    await applyToJourney(journey, { ...email, stage, senderType, suggestion }, downloaded, client, uploaded);
+    await applyToJourney(journey, { ...email, stage, senderType, suggestion }, downloaded, client, copies, used);
     return "assigned";
   });
 }

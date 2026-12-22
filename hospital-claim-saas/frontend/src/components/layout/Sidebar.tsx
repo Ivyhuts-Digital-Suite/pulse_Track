@@ -35,10 +35,16 @@ function useUnseenMail(enabled: boolean): number {
       const left = (event as CustomEvent<{ count: number } | undefined>).detail?.count;
       if (typeof left === "number") { latest++; setCount(left); } else load();
     };
-    const whenVisible = () => document.visibilityState === "visible" && load();
-    load();
     // Mail can arrive without this screen syncing: from another screen, a push from Gmail or the server's own check.
-    const timer = window.setInterval(whenVisible, 60_000);
+    // The check pauses while the tab is hidden, and runs once as soon as it is visible again.
+    let timer = 0;
+    const whenVisible = () => {
+      window.clearInterval(timer);
+      if (document.visibilityState !== "visible") return;
+      load();
+      timer = window.setInterval(load, 60_000);
+    };
+    whenVisible();
     window.addEventListener("mail-updated", load);
     window.addEventListener("mailbox-count", load);
     window.addEventListener("mailbox-seen", seen);

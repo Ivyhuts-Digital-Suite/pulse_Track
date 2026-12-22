@@ -216,7 +216,7 @@ export async function saveStageFields(req: Request, res: Response, next: NextFun
           await recordAuditEvent(req.user!, current.claimId ?? current._id, "DOCUMENT_VERIFIED", { stage: stage.data, docType: file.kind, originalName: file.originalName }, client);
         }
       }
-    });
+    }, { retryDeadlock: true });
     const queued = stage.data === 1 ? await sendQueuedHospitalRequest(req, journey._id) : undefined;
     const updated = await findJourney(journey._id, req.user!.hospitalId);
     res.json({ ...await journeyDetail(updated!, req.user!), ...(queued ? { queuedRequest: queued } : {}) });
@@ -283,7 +283,7 @@ export async function autofillStage(req: Request, res: Response, next: NextFunct
       data.autoFields = { ...data.autoFields, [stage.data]: [...unconfirmed] };
       await saveJourneyData(current._id, data, client);
       await recordAuditEvent(req.user!, current.claimId ?? current._id, "STAGE_DETAILS_AUTO_FILLED", { stage: stage.data, count: filled.length }, client);
-    });
+    }, { retryDeadlock: true });
     await respondWithDetail(req, res, journey._id);
   } catch (error) {
     next(error);
@@ -339,6 +339,8 @@ export async function uploadFile(req: Request, res: Response, next: NextFunction
       ? await storeInDrive({ folder: journey.tag, name: originalName, mimeType: file.mimetype, content: file.buffer })
       : undefined;
     const saved = await transaction(async (client) => {
+      // The journey is locked before its documents, in the same order as every other change, so none can deadlock.
+      await touchJourney(journey._id, client);
       if (replaces && await findFile(replaces, journey._id, client)) await markFileRemoved(replaces, client);
       const record = await insertFile({
         journeyId: journey._id,
@@ -353,12 +355,11 @@ export async function uploadFile(req: Request, res: Response, next: NextFunction
         source: "OPERATOR",
         uploadedBy: req.user!.userId,
       }, client);
-      await touchJourney(journey._id, client);
       await recordAuditEvent(req.user!, journey.claimId ?? journey._id, replaces ? "DOCUMENT_REPLACED" : "DOCUMENT_UPLOADED", {
         stage, docType: kind, originalName: record!.originalName,
       }, client);
       return record!;
-    }).catch(async (error: unknown) => {
+    }, { retryDeadlock: true }).catch(async (error: unknown) => {
       if (copy) await discardFromDrive([copy.id]);
       throw error;
     });
@@ -434,6 +435,8 @@ export async function changeFile(req: Request, res: Response, next: NextFunction
     }
     const kind = parsed.data.kind ?? file.kind;
     await transaction(async (client) => {
+      // The journey is locked before its documents, in the same order as saving a stage, so the two cannot deadlock.
+      await touchJourney(journey._id, client);
       await updateFile(file._id, {
         kind,
         // A document relabelled as something else has to be checked again.
@@ -441,13 +444,12 @@ export async function changeFile(req: Request, res: Response, next: NextFunction
         fields: parsed.data.fields ?? file.fields,
         rawText: parsed.data.rawText ?? file.rawText,
       }, client);
-      await touchJourney(journey._id, client);
       if (parsed.data.verified !== undefined) {
         await recordAuditEvent(req.user!, journey.claimId ?? journey._id, parsed.data.verified ? "DOCUMENT_VERIFIED" : "DOCUMENT_UNVERIFIED", {
           stage: file.stage, docType: kind, originalName: file.originalName,
         }, client);
       }
-    });
+    }, { retryDeadlock: true });
     // Verifying the last stage 1 document sends the hospital request queued at registration.
     const queued = file.stage === 1 && parsed.data.verified ? await sendQueuedHospitalRequest(req, journey._id) : undefined;
     const updated = await findJourney(journey._id, req.user!.hospitalId);
@@ -468,12 +470,13 @@ export async function removeFile(req: Request, res: Response, next: NextFunction
       return;
     }
     await transaction(async (client) => {
-      await markFileRemoved(file._id, client);
+      // The journey first, then its document: the order every other change takes.
       await touchJourney(journey._id, client);
+      await markFileRemoved(file._id, client);
       await recordAuditEvent(req.user!, journey.claimId ?? journey._id, "DOCUMENT_REMOVED", {
         stage: file.stage, docType: file.kind, originalName: file.originalName,
       }, client);
-    });
+    }, { retryDeadlock: true });
     await respondWithDetail(req, res, journey._id);
   } catch (error) {
     next(error);

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, Image as ImageIcon, Inbox, RefreshCw } from "lucide-react";
 import { axiosClient } from "../../api/axiosClient";
 import { readableName } from "../../lib/files";
-import { DocumentPreview } from "./DocumentPreview";
+import { DocumentPreview } from "./LazyDocumentPreview";
 import { RegisterPatientModal } from "../patients/RegisterPatientModal";
 import { checkEmail, draftFor, forgetEmail, intakeNote, patientMatch, unreadFiles, type EmailDraft } from "./mailIntake";
 import type { GmailStatus, JourneyEmail, JourneySummary, PatientMatch, StageNumber, SyncResult } from "../../types/journey";

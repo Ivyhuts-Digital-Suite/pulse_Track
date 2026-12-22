@@ -7,6 +7,7 @@ import { stageNumbers, stageShortTitles, type ClaimPrefill } from "../types/jour
 import { PatientClaimJourney } from "../components/dashboard/PatientClaimJourney";
 import { RegisterPatientModal } from "../components/patients/RegisterPatientModal";
 import { errorMessage } from "../components/journey/ui";
+import { closeDelay, showSuccess } from "../lib/toast";
 import type { ClaimCase } from "../types";
 import type { StaffAccount } from "../data/demoStaff";
 import { getDiagnosisOptions, getPayerOptions, getWardDepartmentOptions, idProofTypes } from "../data/claimOptions";
@@ -50,6 +51,8 @@ export function DashboardPage() {
   const [claimForm, setClaimForm] = useState<DashboardClaimForm | null>(null);
   const [claimError, setClaimError] = useState("");
   const [claimSubmitting, setClaimSubmitting] = useState(false);
+  /** Set for a moment after the claim is created, before the form closes. */
+  const [claimDone, setClaimDone] = useState(false);
   useEffect(() => {
     axiosClient.get<ClaimCase[]>("/claims").then(({ data }) => setClaims(data)).catch(() => setClaims([]));
     axiosClient.get<StaffAccount[]>("/users/active").then(({ data }) => setStaff(data)).catch(() => setStaff([]));
@@ -126,7 +129,12 @@ export function DashboardPage() {
           policyNumber: claimForm.policyNumber.trim(),
         },
       });
-      setClaimFormOpen(false);
+      showSuccess("Claim created successfully.");
+      setClaimDone(true);
+      window.setTimeout(() => {
+        setClaimFormOpen(false);
+        setClaimDone(false);
+      }, closeDelay);
       window.dispatchEvent(new CustomEvent("claims-updated"));
       await axiosClient.get<ClaimCase[]>("/claims").then(({ data }) => setClaims(data)).catch(() => undefined);
     } catch (failure) {
@@ -203,7 +211,7 @@ export function DashboardPage() {
               {claimError && <p className="text-sm text-red-600">{claimError}</p>}
               <div className="flex justify-end gap-3 border-t border-line pt-4">
                 <button type="button" disabled={claimSubmitting} onClick={() => setClaimFormOpen(false)} className="rounded-lg border border-line px-4 py-2 text-sm">Cancel</button>
-                <button type="submit" disabled={claimSubmitting} className="rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-on-gold">{claimSubmitting ? "Creating…" : "Create Patient Claim"}</button>
+                <button type="submit" disabled={claimSubmitting || claimDone} className="rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-on-gold">{claimDone ? "Claim Created ✓" : claimSubmitting ? "Creating…" : "Create Patient Claim"}</button>
               </div>
             </form>
           </section>
