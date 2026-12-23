@@ -32,6 +32,9 @@ const envSchema = z.object({
   GOOGLE_DRIVE_REDIRECT_URI: z.string().trim().default(""),
   GOOGLE_DRIVE_REFRESH_TOKEN: z.string().trim().default(""),
   GOOGLE_DRIVE_FOLDER_NAME: z.string().trim().default(""),
+  // Gemini is optional: received emails are sorted by the built-in rules alone while the key is blank.
+  GEMINI_API_KEY: z.string().trim().default(""),
+  GEMINI_MODEL: z.string().trim().default(""),
 }).superRefine((values, context) => {
   if (values.NODE_ENV === "production" && values.JWT_SECRET.length < 32) {
     context.addIssue({

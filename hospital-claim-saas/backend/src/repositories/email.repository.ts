@@ -4,6 +4,17 @@ import { compact, newId } from "./shared";
 
 export type SenderType = "PATIENT" | "HOSPITAL" | "INSURER" | "UNKNOWN";
 
+export type AiCategory = "approval" | "query" | "denial" | "settlement" | "claim_request" | "unrelated";
+
+/** What Gemini read a received email as. A hint only: the rules and an operator decide. */
+export interface AiClassification {
+  category: AiCategory;
+  confidence: "high" | "medium" | "low";
+  extracted?: { claimNumber?: string; approvedAmount?: number; referenceNumber?: string; utrNumber?: string };
+  model: string;
+  at: string;
+}
+
 export interface EmailAttachment {
   name: string;
   mimeType: string;
@@ -36,6 +47,7 @@ export interface EmailRecord {
   /** Filed only because the sender had a single active patient; its documents have not been checked yet. */
   provisional?: boolean;
   matchBasis?: "ONLY_ACTIVE";
+  aiClassification?: AiClassification;
 }
 
 export interface EmailContact {
@@ -48,7 +60,8 @@ export interface EmailContact {
 const columns = `id AS "_id", hospital_id AS "hospitalId", gmail_id AS "gmailId", thread_id AS "threadId",
   rfc_message_id AS "rfcMessageId", direction, sender_type AS "senderType", journey_id AS "journeyId", stage,
   from_address AS "fromAddress", to_address AS "toAddress", subject, body, suggestion, attachments, sent_at AS "sentAt",
-  hold_reason AS "holdReason", COALESCE(match_basis = 'ONLY_ACTIVE', false) AS provisional`;
+  hold_reason AS "holdReason", COALESCE(match_basis = 'ONLY_ACTIVE', false) AS provisional,
+  ai_classification AS "aiClassification"`;
 
 // A claim left behind by a request that died lapses, so the message can be worked on again.
 const claimed = "COALESCE(claimed_at > now() - interval '3 minutes', false)";
@@ -79,14 +92,16 @@ export async function emailState(id: string, hospitalId: string): Promise<{ file
 export async function insertEmail(email: Omit<EmailRecord, "_id" | "provisional">, client?: Queryable): Promise<EmailRecord | null> {
   const [row] = await query<EmailRecord>(
     `INSERT INTO email_messages (id, hospital_id, gmail_id, thread_id, rfc_message_id, direction, sender_type, journey_id,
-       stage, from_address, to_address, subject, body, suggestion, attachments, sent_at, hold_reason, match_basis)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+       stage, from_address, to_address, subject, body, suggestion, attachments, sent_at, hold_reason, match_basis,
+       ai_classification)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
      ON CONFLICT (hospital_id, gmail_id) DO NOTHING RETURNING ${columns}`,
     [
       newId(), email.hospitalId, email.gmailId, email.threadId, email.rfcMessageId ?? null, email.direction,
       email.senderType, email.journeyId ?? null, email.stage ?? null, email.fromAddress, email.toAddress,
       email.subject, email.body, email.suggestion ?? null, JSON.stringify(email.attachments), email.sentAt,
       email.journeyId ? null : email.holdReason ?? null, email.journeyId ? email.matchBasis ?? null : null,
+      email.aiClassification ? JSON.stringify(email.aiClassification) : null,
     ],
     client,
   );

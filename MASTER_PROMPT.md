@@ -2624,3 +2624,53 @@ Strict constraints:
 - **Frontend:** the Claims, Claim detail, Mailbox and Settings pages and the full-screen document viewer load on first use (`React.lazy` + `Suspense`, with a theme-matched loading line). The main bundle went from 512 KB to 446 KB; PDF.js was already loaded on demand.
 - **Background tabs:** the 30 s mail check stops scheduling while the tab is hidden, the Mailbox badge check pauses, and the claim chat no longer polls every 4 s in a hidden tab. Each checks once as soon as the tab is visible again.
 - **Checks:** backend `tsc` clean, journey suite 111/111, frontend build OK, mailbox UI 49/49, confirm-dialog UI 18/18.
+
+### 61. Gemini Email Classification for Incoming Mail — December 22, 2026
+
+````text
+First, without asking, add the following line to `hospital-claim-saas/backend/.env` (if `GEMINI_API_KEY` already exists there, update it; do not touch any other `.env` variable):
+
+GEMINI_API_KEY=[redacted]
+
+Do NOT edit any code files, install packages, run migrations, commit, or push yet.
+
+After saving it to `.env`, inspect `backend/package.json` and the existing email/Gmail sync code, then reply concisely with your plan for integrating Gemini API email segregation (handling multiple incoming emails) covering:
+
+1. **What you understood:** Our goal of segregating multiple incoming emails using the Gemini API.
+2. **How you will implement it:**
+   - Whether `@google/genai` needs to be installed in `backend/package.json`.
+   - Helper service design (e.g., `src/services/gemini.service.ts`) reading `process.env.GEMINI_API_KEY` (never logging/printing it), fast Gemini model choice, and structured JSON output:
+     - `category`: `"approval" | "query" | "denial" | "settlement" | "claim_request" | "unrelated"`
+     - `confidence`: `"high" | "medium" | "low"`
+     - `extracted`: optional `{ claimNumber, approvedAmount, referenceNumber, utrNumber }`
+   - Batching/per-email flow for multiple emails, plus safe error handling, timeout, and fallback to existing rule-based logic or `"unrelated"` / `"unclassified"` on API failure or rate limits.
+   - Hooking into the Gmail sync flow **outside** any DB transaction or lock (same pattern as Drive-first uploads) so slow API calls never cause deadlocks.
+   - How classification results will be saved in the existing email record (mentioning if any migration/column is strictly needed).
+3. **Exact files and code changes** you plan to make, plus verification steps (`tsc` and existing deadlock/retry/journey tests).
+
+Strict constraints:
+- Do NOT print `GEMINI_API_KEY` or `DATABASE_URL` in your response.
+- Do NOT make any code changes, install packages, or run git commands until I approve your plan.
+````
+
+Follow-up prompt:
+
+````text
+Approved! Go ahead with the plan using plain `fetch` (no package install) and adding the nullable `ai_classification` jsonb column.
+
+Just two small notes:
+1. I already added `GEMINI_API_KEY` to Vercel Production Environment Variables.
+2. Since this key starts with `AQ.`, definitely run your single live test call with made-up non-patient text and confirm the exact model name & response work cleanly.
+
+Proceed with implementation and run all verification checks (`tsc`, existing tests with key blank, new faked-fetch test, and the one live smoke test). Do NOT print `GEMINI_API_KEY` or `DATABASE_URL`, and do NOT commit or push yet.
+````
+
+**Implemented:**
+- `GEMINI_API_KEY` added to `backend/.env` (git-ignored); no other variable changed. `GEMINI_API_KEY` and optional `GEMINI_MODEL` added to the env check and, blank, to `.env.example`.
+- **New `src/services/gemini.service.ts`:** calls the Gemini REST API with plain `fetch` (no new package). The key goes in the `x-goog-api-key` header, never the URL, and is never logged. Default model `gemini-3.5-flash-lite`, overridable with `GEMINI_MODEL`. JSON output with a response schema: `category` (approval / query / denial / settlement / claim_request / unrelated), `confidence` (high / medium / low) and optional `extracted` claim number, approved amount, reference number and UTR, checked again with zod and cleaned.
+- **What is sent:** sender type, subject, attachment names and the newest part of the body, at most 4,000 characters, with 12-digit ID numbers masked. No attachments.
+- **Failures:** each call has a 12 s limit and one sync's calls share a 20 s budget. A 429, a 5xx or a timeout pauses Gemini for 60 s. Any failure or malformed answer simply gives no classification, and the existing rules carry on as before.
+- **Several emails:** in `processIds`, the received emails that will be kept are classified 4 at a time before the filing loop and outside any transaction or lock (like the Drive-first uploads). Filing then runs one by one, oldest first, unchanged.
+- **Use:** the rules decide first. Only when `classifyInsurerReply` finds nothing does a high-confidence Gemini approval, query or denial fill the insurer suggestion, and a high-confidence approval's amount fills in a missing approved amount. The operator still confirms every decision. Manual filing of a waiting email reuses the stored result.
+- **Storage:** new nullable `email_messages.ai_classification jsonb` column (`ADD COLUMN IF NOT EXISTS`, added at startup), written on insert and returned with the email. The existing `suggestion` column is unchanged.
+- **Checks:** backend `tsc` clean. With the key blank: journey suite 111/111, mailbox UI 49/49. New Gemini sync test with a faked Gemini 20/20 (5 emails in one sync, at most 4 calls at once, no open transaction during calls, key only in the header, ID masking, stored result, rules win, malformed answer, timeout and pause). Service unit test 11/11 (429, 503, 400, network error, blank key, cleaning, mapping). Live test with made-up text: `gemini-3.5-flash-lite` returned correct JSON 3 of 3 times (1.4–7.3 s); Gemini's response time and occasional 503s vary, which the timeouts handle.

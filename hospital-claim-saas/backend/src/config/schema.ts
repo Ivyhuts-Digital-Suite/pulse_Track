@@ -175,6 +175,8 @@ ALTER TABLE email_messages ADD COLUMN IF NOT EXISTS hold_reason text;
 ALTER TABLE email_messages ADD COLUMN IF NOT EXISTS match_basis text;
 -- When someone first opened a waiting received email in the Mailbox. It then shows as reviewed rather than waiting.
 ALTER TABLE email_messages ADD COLUMN IF NOT EXISTS reviewed_at timestamptz;
+-- What Gemini read a received email as, when it is used. A hint only.
+ALTER TABLE email_messages ADD COLUMN IF NOT EXISTS ai_classification jsonb;
 
 CREATE TABLE IF NOT EXISTS email_contacts (
   id           text PRIMARY KEY,

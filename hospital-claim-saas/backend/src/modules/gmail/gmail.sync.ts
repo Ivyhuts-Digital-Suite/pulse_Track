@@ -19,12 +19,14 @@ import {
   listUnmatchedEmails,
   releaseEmail,
   saveGmailState,
+  type AiClassification,
   type EmailAttachment,
   type EmailRecord,
   type SenderType,
 } from "../../repositories/email.repository";
 import { findJourney, insertFile, listFiles, listJourneys, saveJourneyData, type JourneyRecord } from "../../repositories/journey.repository";
 import { listTenantPatients } from "../../repositories/patient.repository";
+import { approvedAmountFromAi, classifyEmails, decisionFrom, isGeminiConfigured } from "../../services/gemini.service";
 import { isDriveConfigured } from "../drive/drive.client";
 import { discardFromDrive, storeInDrive } from "../drive/drive.storage";
 import { ensureJourneys, patientEmailOf } from "../journeys/journey.service";
@@ -199,7 +201,7 @@ async function copyToDrive(hospitalId: string, journeyId: string, stage: number,
 /** Adds the files to the journey and updates what the message tells us. The journey must be locked. */
 async function applyToJourney(
   journey: JourneyRecord,
-  email: Pick<EmailRecord, "_id" | "senderType" | "stage" | "subject" | "body" | "sentAt" | "suggestion">,
+  email: Pick<EmailRecord, "_id" | "senderType" | "stage" | "subject" | "body" | "sentAt" | "suggestion" | "aiClassification">,
   attachments: DownloadedAttachment[],
   client: Queryable,
   /** Drive copies made beforehand. A document without one is kept in the database, never uploaded under the lock. */
@@ -247,7 +249,7 @@ async function applyToJourney(
         decision: email.suggestion,
         messageId: email._id,
         at: email.sentAt.toISOString(),
-        amount: approvedAmountFrom(email.body),
+        amount: approvedAmountFrom(email.body) ?? approvedAmountFromAi(email.aiClassification),
         excerpt: newestText(email.body).slice(0, 600),
       };
     }
@@ -275,11 +277,31 @@ async function filing<Result>(copies: DriveCopies, work: (client: Parameters<Par
 
 type Outcome = "matched" | "unmatched" | "ignored";
 
-async function processMessage(hospitalId: string, gateway: MailGateway, message: MailMessage, context: Context, forced?: { journeyId: string }): Promise<Outcome> {
+/** Whether we sent the message, and who the other side is. */
+function sides(gateway: MailGateway, message: MailMessage, context: Context): { outbound: boolean; sender: SenderType } {
   const outbound = addressOf(message.from) === gateway.userEmail.toLowerCase();
   const counterparty = outbound ? message.to.split(",")[0] : message.from;
-  let sender = senderType(counterparty, context);
-  if (sender === "UNKNOWN") sender = context.threadTypes.get(message.threadId) ?? "UNKNOWN";
+  const sender = senderType(counterparty, context);
+  return { outbound, sender: sender === "UNKNOWN" ? context.threadTypes.get(message.threadId) ?? "UNKNOWN" : sender };
+}
+
+/** Received messages that will be kept, so that only they are sent to Gemini. */
+function worthClassifying(gateway: MailGateway, message: MailMessage, context: Context): boolean {
+  const { outbound, sender } = sides(gateway, message, context);
+  if (outbound) return false;
+  return sender !== "UNKNOWN" || (env.GMAIL_READ_NEW_SENDERS !== "false" && message.attachments.some((item) => !isIncidental(item)));
+}
+
+async function processMessage(
+  hospitalId: string,
+  gateway: MailGateway,
+  message: MailMessage,
+  context: Context,
+  forced?: { journeyId: string },
+  /** Gemini's reading of the message, made beforehand outside any transaction. */
+  classification?: AiClassification,
+): Promise<Outcome> {
+  const { outbound, sender } = sides(gateway, message, context);
   // A patient's mail waits for a person to look at it, since others may share the address.
   // Mail an operator asked to fetch onto a journey is filed there.
   const held = !outbound && sender === "PATIENT" && !forced;
@@ -309,8 +331,10 @@ async function processMessage(hospitalId: string, gateway: MailGateway, message:
     toAddress: addressOf(message.to.split(",")[0] ?? ""),
     subject: message.subject.slice(0, 500),
     body: message.body,
-    suggestion: !outbound && sender === "INSURER" ? classifyInsurerReply(message.subject, message.body) ?? undefined : undefined,
+    // The rules decide first. Gemini only fills in a decision it is sure of.
+    suggestion: !outbound && sender === "INSURER" ? classifyInsurerReply(message.subject, message.body) ?? decisionFrom(classification) : undefined,
     sentAt: message.sentAt,
+    aiClassification: outbound ? undefined : classification,
   };
 
   if (!journeyId) {
@@ -363,10 +387,22 @@ async function processIds(hospitalId: string, gateway: MailGateway, ids: string[
       result.failed += 1;
     }
   }
+  // Read by Gemini first, a few at a time and before any transaction, so that a slow answer never holds a lock.
+  const classified = isGeminiConfigured()
+    ? await classifyEmails(messages.filter((message) => worthClassifying(gateway, message, context)).map((message) => ({
+      key: message.id,
+      mail: {
+        subject: message.subject,
+        body: newestText(message.body),
+        senderType: sides(gateway, message, context).sender,
+        attachmentNames: message.attachments.map((item) => item.name),
+      },
+    })))
+    : new Map<string, AiClassification>();
   // Oldest first, so that a later reply has the last word.
   for (const message of messages.sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime())) {
     try {
-      result[await processMessage(hospitalId, gateway, message, context, forced)] += 1;
+      result[await processMessage(hospitalId, gateway, message, context, forced, classified.get(message.id))] += 1;
     } catch (error) {
       console.error("A Gmail message could not be filed", error instanceof Error ? error.message : error);
       result.failed += 1;
@@ -599,7 +635,7 @@ export async function assignUnmatched(
     const email = await findEmail(emailId, hospitalId, client);
     if (!journey || !email || email.journeyId) return "missing";
     const senderType = recognised ?? (email.senderType !== "UNKNOWN" ? email.senderType : stage === 1 ? "PATIENT" : stage === 2 ? "HOSPITAL" : "INSURER");
-    const suggestion = senderType === "INSURER" ? classifyInsurerReply(email.subject, email.body) ?? undefined : undefined;
+    const suggestion = senderType === "INSURER" ? classifyInsurerReply(email.subject, email.body) ?? decisionFrom(email.aiClassification) : undefined;
     await assignEmail(emailId, journeyId, stage, { senderType, suggestion }, summaries(downloaded), client);
     await applyToJourney(journey, { ...email, stage, senderType, suggestion }, downloaded, client, copies, used);
     return "assigned";
