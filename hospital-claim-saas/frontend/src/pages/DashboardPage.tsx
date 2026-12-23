@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ClipboardCheck, Clock3, Layers3, Plus, X } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { axiosClient } from "../api/axiosClient";
 import { useJourneys } from "../components/journey/useJourneys";
 import { stageNumbers, stageShortTitles, type ClaimPrefill } from "../types/journey";
@@ -69,10 +69,12 @@ export function DashboardPage() {
   const active = journeys.filter((journey) => !journey.closed);
   const completed = journeys.length - active.length;
   const cards = [
-    { title: "Patient journeys", value: journeys.length, icon: Layers3, sub: `${active.length} active ${active.length === 1 ? "journey" : "journeys"}` },
-    { title: "In progress", value: active.length, icon: Clock3, sub: `${active.length} pending review` },
-    { title: "Completed", value: completed, icon: ClipboardCheck, sub: `${completed} completed ${completed === 1 ? "claim" : "claims"}` },
+    // The Claims page has two views: active journeys at every stage, and completed ones.
+    { title: "Patient journeys", value: journeys.length, icon: Layers3, sub: `${active.length} active ${active.length === 1 ? "journey" : "journeys"}`, to: "/claims", hint: "Open patient journeys" },
+    { title: "In progress", value: active.length, icon: Clock3, sub: `${active.length} pending review`, to: "/claims", hint: "Open claims in progress" },
+    { title: "Completed", value: completed, icon: ClipboardCheck, sub: `${completed} completed ${completed === 1 ? "claim" : "claims"}`, to: "/claims?status=completed", hint: "Open completed claims" },
   ];
+  const navigate = useNavigate();
 
   function openStartClaim(patientId: string, prefill: ClaimPrefill): void {
     const patient = registeredPatients.find((item) => item._id === patientId);
@@ -152,7 +154,7 @@ export function DashboardPage() {
       </div>
       {error && <p className="mb-4 text-sm text-red-600">{error}</p>}
       <div className="grid gap-4 sm:grid-cols-3">
-        {cards.map(({ title, value, icon: Icon, sub }) => <article key={title} className="rounded-xl border border-line bg-surface p-5 shadow-sm transition-colors hover:border-line-strong"><div className="flex items-start justify-between gap-3"><p className="text-sm font-medium text-muted">{title}</p><span className="rounded-lg border border-gold/25 bg-gold/10 p-2" aria-hidden="true"><Icon size={18} className="text-gold" /></span></div><p className="mt-2 text-4xl font-bold tabular-nums tracking-tight text-ink">{value}</p><p className="mt-1 text-xs text-muted-dim">{sub}</p></article>)}
+        {cards.map(({ title, value, icon: Icon, sub, to, hint }) => <Link key={title} to={to} aria-label={`${hint}: ${value}`} onKeyDown={(event) => { if (event.key === " ") { event.preventDefault(); navigate(to); } }} className="block cursor-pointer rounded-xl border border-line bg-surface p-5 shadow-sm transition-colors hover:border-gold/40 hover:bg-gold/5 focus:outline-none focus-visible:border-gold/60 focus-visible:ring-2 focus-visible:ring-gold/70"><div className="flex items-start justify-between gap-3"><p className="text-sm font-medium text-muted">{title}</p><span className="rounded-lg border border-gold/25 bg-gold/10 p-2" aria-hidden="true"><Icon size={18} className="text-gold" /></span></div><p className="mt-2 text-4xl font-bold tabular-nums tracking-tight text-ink">{value}</p><p className="mt-1 text-xs text-muted-dim">{sub}</p></Link>)}
       </div>
       <PatientClaimJourney onStartClaim={openStartClaim} />
       <section className="mt-7 rounded-xl border border-line bg-surface p-5">

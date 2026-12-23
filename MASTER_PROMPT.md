@@ -2691,3 +2691,25 @@ Update the existing "Google Drive storage" card in Settings so it displays the c
 - `GET /api/drive/status` now adds `email` when Drive is configured and the account may use it. All existing fields are unchanged, and a failure never breaks the status.
 - **Frontend:** the "Google Drive storage" card reads "Connected as <email>." like the Gmail card, falling back to "Connected." when no email comes back. The folder message and the Reconnect button are unchanged.
 - **Checks:** backend `tsc` clean, frontend `tsc -b` + build OK, journey suite 111/111, live read-only check found the connected account email.
+
+### 63. Clickable Claims Overview Cards — December 23, 2026
+
+````text
+Make the three summary cards under "Claims overview" on the dashboard ("Patient journeys", "In progress", and "Completed") fully clickable, not just their numbers.
+
+Requirements:
+1. Full-card click target: Wrap or make each entire card interactive (button/link with `cursor-pointer`, subtle hover/focus highlight matching our dark-plum-and-gold theme, and keyboard accessibility via `Enter`/`Space`).
+2. Navigation / actions (use existing routes and filter/tab mechanisms in the app—do not invent new broken paths):
+   - "Patient journeys" -> navigate to the Claims / Journeys page showing all journeys.
+   - "In progress" -> navigate to the Claims page filtered to active / in-progress / pending review claims.
+   - "Completed" -> navigate to the Claims page filtered directly to the Completed section/tab showing the completed claims list.
+3. Keep all existing card layouts, numbers, icons, and styling intact. Do not touch any unrelated components or backend endpoints.
+4. Verify with `tsc`, frontend build, and any relevant tests.
+5. Once everything passes, run `git status`, make sure `.env` and any secrets/tokens are NOT staged, and commit & push the changes to `main`.
+````
+
+**Implemented:**
+- The three cards in `DashboardPage.tsx` are now whole-card `Link`s with the same inner layout, numbers, icons and styling. They add `cursor-pointer`, a subtle gold hover (border and tint) and a gold focus ring. Enter works natively, and Space is handled too.
+- **Patient journeys** and **In progress** open `/claims`, the default Active view, which lists every active journey at every stage. The Claims page has no separate "all journeys" view, so both cards use the existing Active view rather than a new path. **Completed** opens `/claims?status=completed`, the existing Completed tab.
+- Each card has an accessible name, for example "Open completed claims: 3".
+- **Checks:** frontend `tsc -b` + build OK. New browser test 13/13: one link per card, layout kept, pointer cursor, clicks on the label, the sub-text and the corner each go to the right view, the Completed tab is selected, the focus ring shows, Enter and Space work, no browser errors.
