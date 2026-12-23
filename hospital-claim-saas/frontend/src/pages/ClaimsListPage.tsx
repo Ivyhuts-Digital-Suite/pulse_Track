@@ -129,6 +129,7 @@ export function ClaimsListPage() {
   const [registeredPatients, setRegisteredPatients] = useState<RegisteredPatient[]>([]);
   const [registeredPatientFilter, setRegisteredPatientFilter] = useState("");
   const [patientsLoading, setPatientsLoading] = useState(true);
+  const [claimsLoading, setClaimsLoading] = useState(true);
   const [patientsError, setPatientsError] = useState("");
   const [patientSelection, setPatientSelection] = useState("");
   const [selectedPatientRecordId, setSelectedPatientRecordId] = useState("");
@@ -162,6 +163,8 @@ export function ClaimsListPage() {
       setError("");
     } catch {
       setError("Unable to load claims.");
+    } finally {
+      setClaimsLoading(false);
     }
   }
 
@@ -412,12 +415,23 @@ export function ClaimsListPage() {
     () => registeredPatients.map((patient) => `${patient.fullName} · ${patient.uhid}`),
     [registeredPatients],
   );
+  /** Registered patients who have not started a claim: any claim, active or completed, takes them off this list. */
+  const patientsWithoutClaim = useMemo(() => {
+    const claimed = new Set<string>();
+    for (const claim of claims) {
+      if (claim.patient.patientId) claimed.add(claim.patient.patientId);
+    }
+    for (const journey of journeys) {
+      if (journey.claimId && journey.patientRecordId) claimed.add(journey.patientRecordId);
+    }
+    return registeredPatients.filter((patient) => !claimed.has(patient.uhid) && !claimed.has(patient._id));
+  }, [claims, journeys, registeredPatients]);
   const filteredRegisteredPatients = useMemo(() => {
     const query = registeredPatientFilter.trim().toLocaleLowerCase();
-    return registeredPatients.filter((patient) =>
+    return patientsWithoutClaim.filter((patient) =>
       !query || `${patient.fullName} ${patient.uhid}`.toLocaleLowerCase().includes(query),
     );
-  }, [registeredPatientFilter, registeredPatients]);
+  }, [registeredPatientFilter, patientsWithoutClaim]);
 
   return (
     <div>
@@ -436,7 +450,7 @@ export function ClaimsListPage() {
             className="w-full sm:w-56"
           />
           {canCreate && (
-            <button type="button" onClick={() => void openExistingPatientClaimForm()} className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-on-gold hover:bg-gold-hover"><Plus size={17} /> Start New Claim</button>
+            <button type="button" onClick={() => void openExistingPatientClaimForm()} title="Start a new claim for an already registered patient" className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-on-gold hover:bg-gold-hover"><Plus size={17} /> Start Claim (Registered)</button>
           )}
         </div>
       </div>
@@ -446,9 +460,9 @@ export function ClaimsListPage() {
           <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 id="registered-patients-heading" className="font-semibold text-ink">Registered Patients (Ready for Claim)</h2>
-              <p className="mt-1 text-xs text-muted">{registeredPatients.length} registered patient{registeredPatients.length === 1 ? "" : "s"}</p>
+              <p className="mt-1 text-xs text-muted">{patientsWithoutClaim.length} registered patient{patientsWithoutClaim.length === 1 ? "" : "s"}</p>
             </div>
-            {registeredPatients.length > 1 && (
+            {patientsWithoutClaim.length > 1 && (
               <input
                 type="search"
                 value={registeredPatientFilter}
@@ -460,10 +474,10 @@ export function ClaimsListPage() {
             )}
           </div>
           {patientsError && <p role="alert" className="mb-3 text-sm text-red-600">{patientsError}</p>}
-          {patientsLoading ? (
+          {patientsLoading || claimsLoading ? (
             <p className="py-3 text-sm text-muted">Loading registered patients…</p>
           ) : patientsError ? null : filteredRegisteredPatients.length === 0 ? (
-            <p className="py-3 text-sm text-muted">{registeredPatients.length ? "No patients match your search." : "No registered patients yet."}</p>
+            <p className="py-3 text-sm text-muted">{patientsWithoutClaim.length ? "No patients match your search." : registeredPatients.length ? "All registered patients already have active or completed claims." : "No registered patients yet."}</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[780px] text-left text-sm">

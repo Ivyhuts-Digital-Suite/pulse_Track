@@ -2713,3 +2713,41 @@ Requirements:
 - **Patient journeys** and **In progress** open `/claims`, the default Active view, which lists every active journey at every stage. The Claims page has no separate "all journeys" view, so both cards use the existing Active view rather than a new path. **Completed** opens `/claims?status=completed`, the existing Completed tab.
 - Each card has an accessible name, for example "Open completed claims: 3".
 - **Checks:** frontend `tsc -b` + build OK. New browser test 13/13: one link per card, layout kept, pointer cursor, clicks on the label, the sub-text and the corner each go to the right view, the Completed tab is selected, the focus ring shows, Enter and Space work, no browser errors.
+
+### 64. Registered Patients List Cleanup and Clearer Start Claim Button — December 23, 2026
+
+````text
+Implement the following three UI/UX improvements in Pulse Track cleanly without breaking any existing workflows, backend APIs, routes, or the dark-plum-and-gold theme:
+
+### 1. Dashboard — Make the 3 "Claims overview" cards fully clickable
+- Make each entire card interactive (`button`/`link` wrapper with `cursor-pointer`, subtle hover/focus highlight matching our dark-plum-and-gold theme, and keyboard support via `Enter`/`Space`). Not just the numbers — the whole card must be clickable.
+- Exact click actions (use existing routes and filter/tab mechanisms; do not invent broken paths):
+  - **Patient journeys** card -> Navigate to `/claims` showing all journeys/claims.
+  - **In progress** card -> Navigate to `/claims` filtered directly to the **Active** tab (in-progress / pending review claims).
+  - **Completed** card -> Navigate to `/claims` filtered directly to the **Completed** tab (showing only completed/settled claims).
+- Keep all existing card layouts, numbers, icons, and styling unchanged.
+
+### 2. Claims Page — Clean up "Registered Patients (Ready for Claim)" list
+- Exclude any patient who already has an **active** claim OR a **completed/settled** claim (for example, Ananya Nair must not appear here since her claim is already completed).
+- Only show registered patients who have **not** started any claim yet.
+- Completed/settled patients must appear only under the **Completed** tab.
+- If no eligible patients remain, display a clean empty-state message: `"All registered patients already have active or completed claims."`
+
+### 3. Claims Page — Clarify the "+ Start New Claim" button
+- Update the button label to clearly indicate it is for already registered patients: **`+ Start Claim (Registered)`** (and add a tooltip/`title`: `"Start a new claim for an already registered patient"`).
+- Keep the existing click handler, modal behavior, and styling unchanged.
+
+### Guardrails & Verification
+- Do NOT modify any backend endpoints, database logic, Gmail/Drive integrations, or `.env` files.
+- Keep all unrelated components and existing workflows untouched.
+- Run backend/frontend `tsc`, frontend production build, and the relevant test suite — confirm everything passes cleanly.
+- Run `git status` and `git diff --stat` to verify ONLY the intended UI files are staged (NO `.env`, secrets, tokens, or `tsconfig.tsbuildinfo`).
+- Commit and push the changes to `main`.
+````
+
+**Implemented:**
+- **1. Overview cards:** already done in entry 63 (whole-card links to `/claims`, `/claims` and `/claims?status=completed`); nothing further was needed. The Claims page has no separate "all journeys" view, so Patient journeys and In progress both open its Active view.
+- **2. Registered Patients (Ready for Claim):** the list now leaves out any patient who already has a claim, active or completed. A patient counts as having a claim when a claim carries their UHID, or when their journey has a claim attached. The count reads "N registered patient(s)" for the eligible ones only. When nobody is eligible the section shows "All registered patients already have active or completed claims."; "No registered patients yet." and "No patients match your search." still show in their own cases. The list waits for both patients and claims to load, so it never flashes the wrong rows. The Completed tab is unchanged and still hides this section.
+- **3. Header button:** now reads "Start Claim (Registered)" with the tooltip "Start a new claim for an already registered patient". The click handler, modal and styling are unchanged. The per-row "Start New Claim" buttons are unchanged, and a patient who has a claim can still be picked in the claim form.
+- Only `ClaimsListPage.tsx` changed (frontend). No backend, database, Gmail, Drive or `.env` change.
+- **Checks:** backend `tsc` clean; frontend `tsc -b` + build OK; journey suite 111/111; new browser test 15/15 (patient without a claim listed, active-claim and completed-claim patients hidden, count, button label and tooltip, form still opens, Completed tab, empty-state message); intake, cards and mailbox UI suites pass. The older stage-ui and toast-ui tests fail on unrelated steps ("Rejected at review" text, an email toast), and fail the same way on the previous commit.
