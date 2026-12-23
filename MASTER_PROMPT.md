@@ -2674,3 +2674,20 @@ Proceed with implementation and run all verification checks (`tsc`, existing tes
 - **Use:** the rules decide first. Only when `classifyInsurerReply` finds nothing does a high-confidence Gemini approval, query or denial fill the insurer suggestion, and a high-confidence approval's amount fills in a missing approved amount. The operator still confirms every decision. Manual filing of a waiting email reuses the stored result.
 - **Storage:** new nullable `email_messages.ai_classification jsonb` column (`ADD COLUMN IF NOT EXISTS`, added at startup), written on insert and returned with the email. The existing `suggestion` column is unchanged.
 - **Checks:** backend `tsc` clean. With the key blank: journey suite 111/111, mailbox UI 49/49. New Gemini sync test with a faked Gemini 20/20 (5 emails in one sync, at most 4 calls at once, no open transaction during calls, key only in the header, ID masking, stored result, rules win, malformed answer, timeout and pause). Service unit test 11/11 (429, 503, 400, network error, blank key, cleaning, mapping). Live test with made-up text: `gemini-3.5-flash-lite` returned correct JSON 3 of 3 times (1.4–7.3 s); Gemini's response time and occasional 503s vary, which the timeouts handle.
+
+### 62. Show the Connected Google Drive Account — December 23, 2026
+
+````text
+Update the existing "Google Drive storage" card in Settings so it displays the connected Google account email just like the "Gmail integration" card ("Connected as <email>.").
+
+1. Backend: In the existing Google Drive status endpoint, use the Drive refresh token to fetch the account email via Google Drive API `about.get` (`fields=user(emailAddress)`) and include `email` in the response (keep existing fields intact; cache or handle failure safely without ever returning or logging tokens).
+2. Frontend: In the "Google Drive storage" card, change "Connected." to "Connected as <email>." when `email` is returned (fallback to "Connected." if missing). Keep the folder message and "Reconnect Google Drive" button untouched.
+3. Verify with `tsc` and build.
+4. Once everything passes, run `git status`, make sure `backend/.env` and any secrets/tokens are NOT staged, and commit & push the changes to `main`.
+````
+
+**Implemented:**
+- **Backend:** the Drive gateway gained an optional `accountEmail()`, which calls Drive `about.get` with `fields=user(emailAddress)` (5 s limit) using the existing Drive refresh token. The answer is cached for 6 hours; a failure is cached for 1 minute and logged with its status only, never the error object or any token.
+- `GET /api/drive/status` now adds `email` when Drive is configured and the account may use it. All existing fields are unchanged, and a failure never breaks the status.
+- **Frontend:** the "Google Drive storage" card reads "Connected as <email>." like the Gmail card, falling back to "Connected." when no email comes back. The folder message and the Reconnect button are unchanged.
+- **Checks:** backend `tsc` clean, frontend `tsc -b` + build OK, journey suite 111/111, live read-only check found the connected account email.

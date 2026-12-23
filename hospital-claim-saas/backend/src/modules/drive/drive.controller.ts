@@ -8,7 +8,7 @@ import { recordAuditEvent } from "../audit/audit.service";
 import { consentPage, escapeHtml } from "../shared/consentPage";
 import { storedContent } from "../journeys/journey.files";
 import { driveAccess } from "./drive.access";
-import { canStartDriveConsent, defaultFolderName, driveOauthClient, driveScopes } from "./drive.client";
+import { canStartDriveConsent, defaultFolderName, driveGateway, driveOauthClient, driveScopes } from "./drive.client";
 import { storeInDrive } from "./drive.storage";
 
 // Kept small so that one run finishes within a serverless request.
@@ -23,8 +23,11 @@ export function requireDriveAccount(req: Request, res: Response, next: NextFunct
 export async function driveStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const access = driveAccess(req.user!);
+    // Shown only to accounts that may use Drive. Never fails the status.
+    const email = access.allowed && access.configured ? await driveGateway().accountEmail?.().catch(() => null) ?? null : null;
     res.json({
       ...access,
+      ...(email ? { email } : {}),
       folderName: env.GOOGLE_DRIVE_FOLDER_NAME || defaultFolderName,
       waiting: access.allowed ? (await listFilesOutsideDrive(req.user!.hospitalId)).length : 0,
       canConnect: access.allowed && req.user!.role === UserRole.ADMIN && canStartDriveConsent(),

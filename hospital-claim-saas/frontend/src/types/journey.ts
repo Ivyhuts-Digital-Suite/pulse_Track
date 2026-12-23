@@ -135,6 +135,8 @@ export interface DriveStatus {
   allowed: boolean;
   reason?: string;
   folderName: string;
+  /** The connected Google account, when known. */
+  email?: string;
   /** Documents still held in the database. */
   waiting: number;
   canConnect: boolean;

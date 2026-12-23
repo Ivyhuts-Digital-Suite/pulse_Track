@@ -43,7 +43,7 @@ export function DriveSettings() {
 
       {status && (
         <div className="mt-4 rounded-lg bg-surface-2 p-3 text-sm text-muted">
-          <p>{ready ? `Connected. New documents are saved in the "${status.folderName}" folder, one sub-folder per patient journey.` : status.reason}</p>
+          <p>{ready ? `Connected${status.email ? ` as ${status.email}` : ""}. New documents are saved in the "${status.folderName}" folder, one sub-folder per patient journey.` : status.reason}</p>
           {!status.configured && status.allowed && <p className="mt-1 text-xs text-muted">Fill in the GOOGLE_DRIVE_ values in the backend environment. Until then documents are kept in the database.</p>}
           {ready && <p className="mt-1 text-xs text-muted">{status.waiting === 0 ? "No documents are waiting to be moved." : `${status.waiting} earlier document${status.waiting === 1 ? " is" : "s are"} still held in the database.`}</p>}
           <div className="mt-3 flex flex-wrap gap-2">

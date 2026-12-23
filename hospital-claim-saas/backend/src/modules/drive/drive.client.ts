@@ -29,6 +29,8 @@ export interface DriveGateway {
   /** Null when the file is no longer in Drive. */
   download(id: string): Promise<Buffer | null>;
   trash(id: string): Promise<void>;
+  /** The connected Google account's email address, when Drive tells us. */
+  accountEmail?(): Promise<string | null>;
 }
 
 export class DriveNotConfiguredError extends Error {
@@ -128,6 +130,23 @@ function googleGateway(): DriveGateway {
     return pending;
   }
 
+  // The account rarely changes, so it is asked for once; a failure is retried a minute later.
+  let account: { email: string | null; until: number } | null = null;
+  async function accountEmail(): Promise<string | null> {
+    if (account && Date.now() < account.until) return account.email;
+    try {
+      const { data } = await api.about.get({ fields: "user(emailAddress)" }, { timeout: 5000 });
+      const email = data.user?.emailAddress?.trim().toLowerCase() || null;
+      account = { email, until: Date.now() + 6 * 60 * 60 * 1000 };
+    } catch (error) {
+      // Only the status is logged: Google's error objects carry the credentials.
+      const status = (error as { status?: number; code?: number | string }).status ?? (error as { code?: number | string }).code;
+      console.warn(`The Google Drive account could not be read${status ? ` (status ${status})` : ""}`);
+      account = { email: null, until: Date.now() + 60 * 1000 };
+    }
+    return account.email;
+  }
+
   async function create(file: DriveUpload): Promise<DriveCopy> {
     const root = await step("finding the Drive folder", () => folder("root", env.GOOGLE_DRIVE_FOLDER_NAME || defaultFolderName));
     const parent = await step("finding the patient's Drive folder", () => folder(file.folder, file.folder, root));
@@ -164,5 +183,6 @@ function googleGateway(): DriveGateway {
     async trash(id) {
       await api.files.update({ fileId: id, requestBody: { trashed: true } });
     },
+    accountEmail,
   };
 }
